@@ -41,5 +41,37 @@
         }
       }
     }
+  },
+  "services": {
+    "send_alarm_feedback": {
+      "name": "Envoyer une réponse à l'alarme",
+      "description": "Accepter ou refuser une alarme GroupAlarm en tant que propriétaire du jeton API.",
+      "fields": {
+        "entity_id": {
+          "name": "Entité de l'organisation",
+          "description": "Une entité de l'organisation (p. ex. le capteur de la dernière alarme). Répond à la dernière alarme sauf si un ID d'alarme est donné."
+        },
+        "alarm_id": {
+          "name": "ID de l'alarme",
+          "description": "ID de l'alarme. Facultatif si une entité est donnée."
+        },
+        "response": {
+          "name": "Accepter",
+          "description": "Activé = accepter, désactivé = refuser."
+        },
+        "comment": {
+          "name": "Commentaire",
+          "description": "Commentaire facultatif, 100 caractères max."
+        },
+        "duration": {
+          "name": "Temps d'arrivée",
+          "description": "Facultatif : temps estimé jusqu'à la caserne en minutes."
+        },
+        "distance": {
+          "name": "Distance",
+          "description": "Facultatif : distance jusqu'à la caserne en kilomètres."
+        }
+      }
+    }
   }
 }

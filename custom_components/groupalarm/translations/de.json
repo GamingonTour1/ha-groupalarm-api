@@ -41,5 +41,37 @@
         }
       }
     }
+  },
+  "services": {
+    "send_alarm_feedback": {
+      "name": "Alarm-Rückmeldung senden",
+      "description": "Sagt einen GroupAlarm-Alarm als Inhaber des API-Tokens zu oder ab.",
+      "fields": {
+        "entity_id": {
+          "name": "Organisations-Entität",
+          "description": "Eine Entität der Organisation (z. B. der Sensor für den letzten Alarm). Beantwortet den letzten Alarm, außer es wird eine Alarm-ID angegeben."
+        },
+        "alarm_id": {
+          "name": "Alarm-ID",
+          "description": "ID des Alarms. Optional, wenn eine Entität angegeben ist."
+        },
+        "response": {
+          "name": "Zusage",
+          "description": "An = Zusage, aus = Absage."
+        },
+        "comment": {
+          "name": "Kommentar",
+          "description": "Optionaler Kommentar, max. 100 Zeichen."
+        },
+        "duration": {
+          "name": "Eintreffzeit",
+          "description": "Optional: geschätzte Zeit bis zum Gerätehaus in Minuten."
+        },
+        "distance": {
+          "name": "Entfernung",
+          "description": "Optional: Entfernung zum Gerätehaus in Kilometern."
+        }
+      }
+    }
   }
 }

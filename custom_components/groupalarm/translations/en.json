@@ -41,5 +41,37 @@
         }
       }
     }
+  },
+  "services": {
+    "send_alarm_feedback": {
+      "name": "Send alarm feedback",
+      "description": "Accept or decline a GroupAlarm alarm as the owner of the API token.",
+      "fields": {
+        "entity_id": {
+          "name": "Organization entity",
+          "description": "Any entity of the organization (e.g. its latest alarm sensor). Answers the latest alarm unless an alarm ID is given."
+        },
+        "alarm_id": {
+          "name": "Alarm ID",
+          "description": "ID of the alarm to answer. Optional if an entity is given."
+        },
+        "response": {
+          "name": "Accept",
+          "description": "On = accept (Zusage), off = decline (Absage)."
+        },
+        "comment": {
+          "name": "Comment",
+          "description": "Optional comment, max. 100 characters."
+        },
+        "duration": {
+          "name": "Arrival time",
+          "description": "Optional estimated time to the station in minutes."
+        },
+        "distance": {
+          "name": "Distance",
+          "description": "Optional distance to the station in kilometers."
+        }
+      }
+    }
   }
 }

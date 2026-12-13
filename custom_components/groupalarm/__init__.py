@@ -5,11 +5,13 @@ import logging
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.device_registry import async_get as async_get_dev_registry
 
 from .api import GroupAlarmAPI
 from .coordinator import GroupAlarmCoordinator
+from .services import async_setup_services
 from .const import (
     DOMAIN,
     CONF_API_TOKEN,
@@ -24,11 +26,14 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS = ["sensor", "binary_sensor", "calendar"]
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+PLATFORMS = ["sensor", "binary_sensor", "calendar", "button"]
 
 
 async def async_setup(hass: HomeAssistant, config: dict):
     hass.data.setdefault(DOMAIN, {})
+    async_setup_services(hass)
     return True
 
 
