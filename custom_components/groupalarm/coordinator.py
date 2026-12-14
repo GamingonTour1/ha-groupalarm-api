@@ -2,6 +2,7 @@
 # Copyright 2026 Lennox Matzerath (GamingonTour1)
 
 from datetime import timedelta, datetime, timezone
+import asyncio
 import logging
 
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -9,6 +10,8 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from .utils import is_alarm_active
 
 _LOGGER = logging.getLogger(__name__)
+
+COMMENT_DELAY_SECONDS = 3
 
 # Organizations, user and appointments change rarely; refresh them on this
 # interval instead of on every (possibly very short) alarm poll.
@@ -115,11 +118,17 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
         )
 
         if comment:
-            await self.api.send_alarm_comment(
-                alarm_id=alarm_id,
-                device_id=device_id,
-                comment=comment,
-            )
+            # GroupAlarm accepts a comment right after the feedback with 200,
+            # but drops it if the feedback is not stored yet. Wait briefly.
+            await asyncio.sleep(COMMENT_DELAY_SECONDS)
+            try:
+                await self.api.send_alarm_comment(
+                    alarm_id=alarm_id,
+                    device_id=device_id,
+                    comment=comment,
+                )
+            except Exception as err:  # feedback itself already succeeded
+                _LOGGER.warning("Sending GroupAlarm comment failed: %s", err)
 
         # Force fresh alarm details so selfFeedback reflects the new answer.
         for org_id, cached in list(self._alarm_cache.items()):
