@@ -6,7 +6,13 @@ import logging
 
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
+from .utils import is_alarm_active
+
 _LOGGER = logging.getLogger(__name__)
+
+# Organizations, user and appointments change rarely; refresh them on this
+# interval instead of on every (possibly very short) alarm poll.
+SLOW_REFRESH_INTERVAL = timedelta(minutes=10)
 
 
 class GroupAlarmCoordinator(DataUpdateCoordinator):
@@ -40,6 +46,11 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
         self.org_info = {}
         self.user_id = None
         self.device_id = None
+
+        self._organizations = []
+        self._appointments = {}
+        self._alarm_cache = {}
+        self._last_slow_refresh = None
 
     async def async_get_device_id(self) -> int:
         """Return the app device ID used to send alarm feedback.
@@ -110,6 +121,11 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
                 comment=comment,
             )
 
+        # Force fresh alarm details so selfFeedback reflects the new answer.
+        for org_id, cached in list(self._alarm_cache.items()):
+            if cached["id"] == alarm_id:
+                self._alarm_cache.pop(org_id, None)
+
         await self.async_request_refresh()
 
     def _build_self_feedback(self, alarm: dict):
@@ -154,25 +170,142 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
             "comment": None,
         }
 
+    def _slow_refresh_due(self, now: datetime) -> bool:
+        return (
+            self._last_slow_refresh is None
+            or now - self._last_slow_refresh >= SLOW_REFRESH_INTERVAL
+        )
+
+    async def _async_refresh_slow_data(self, now: datetime) -> None:
+        """Refresh data that rarely changes: organizations, user, appointments."""
+
+        self._organizations = await self.api.get_organizations()
+        user = await self.api.get_user()
+        self.user_id = user["id"]
+
+        for org in self._organizations:
+            self.org_info[org["id"]] = org
+
+        appointments = {}
+
+        if self.enable_appointments:
+            start = now.isoformat()
+            end = (now + timedelta(days=self.lookahead_days)).isoformat()
+
+            for org in self._organizations:
+                org_id = org["id"]
+                if org_id not in self.orgs:
+                    continue
+                appointments[org_id] = await self._async_fetch_appointments(
+                    org_id, start, end
+                )
+
+        self._appointments = appointments
+        self._last_slow_refresh = now
+
+    async def _async_fetch_appointments(self, org_id: int, start: str, end: str):
+
+        appointments = await self.api.get_appointments(
+            start=start,
+            end=end,
+            org_id=org_id,
+        )
+
+        cleaned = []
+
+        for a in appointments:
+
+            try:
+                full = await self.api.get_appointment(a["id"])
+
+                participants = full.get("participants", [])
+
+                is_participant = False
+                feedback_value = None
+
+                for p in participants:
+                    if p.get("userID") == self.user_id:
+                        is_participant = True
+                        feedback_value = p.get("feedback", 0)
+                        break
+
+                if not is_participant:
+                    continue
+
+                if feedback_value == 2:
+                    continue
+
+                name = a.get("name", "")
+
+                a["display_name"] = (
+                    f"[?] {name}" if feedback_value == 0 else name
+                )
+
+                cleaned.append(a)
+
+            except Exception:
+                continue
+
+        return cleaned
+
+    async def _async_fetch_latest_alarm(self, org_id: int, alarms: list, now: datetime):
+        """Return the latest alarm with details, reusing the cache when possible.
+
+        Details (incl. feedback of all members) are only fetched again when a
+        new alarm appears, while the alarm is active, or on the slow refresh.
+        """
+
+        if not alarms:
+            self._alarm_cache.pop(org_id, None)
+            return None
+
+        alarm_id = alarms[0].get("id")
+        cached = self._alarm_cache.get(org_id)
+
+        if (
+            cached
+            and cached["id"] == alarm_id
+            and not is_alarm_active(alarms[0])
+            and now - cached["fetched"] < SLOW_REFRESH_INTERVAL
+        ):
+            return cached["alarm"]
+
+        latest_alarm = await self.api.get_alarm(alarm_id)
+        latest_alarm["selfFeedback"] = self._build_self_feedback(latest_alarm)
+
+        self._alarm_cache[org_id] = {
+            "id": alarm_id,
+            "alarm": latest_alarm,
+            "fetched": now,
+        }
+
+        return latest_alarm
+
     async def _async_update_data(self):
+        """Fetch data from GroupAlarm.
+
+        Alarms are polled on every update (1 request per organization while
+        idle, 2 while an alarm is new or active). Organizations, the user and
+        appointments are refreshed only every SLOW_REFRESH_INTERVAL so that a
+        short scan interval does not flood the API.
+        """
 
         try:
-            organizations = await self.api.get_organizations()
-            user = await self.api.get_user()
-            self.user_id = user["id"]
+            now = datetime.now(timezone.utc)
+
+            if self._slow_refresh_due(now):
+                await self._async_refresh_slow_data(now)
 
             result = {
                 "organizations": {},
-                "appointments": {},
+                "appointments": dict(self._appointments),
             }
 
-            now = datetime.now(timezone.utc)
             active_org_ids = set()
 
-            for org in organizations:
+            for org in self._organizations:
 
                 org_id = org["id"]
-                self.org_info[org_id] = org
 
                 if org_id not in self.orgs:
                     continue
@@ -181,64 +314,14 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
 
                 alarms = await self.api.get_alarms(org_id)
 
-                latest_alarm = None
-                if alarms:
-                    latest_alarm = await self.api.get_alarm(alarms[0]["id"])
-
-                    latest_alarm["selfFeedback"] = self._build_self_feedback(latest_alarm)
+                latest_alarm = await self._async_fetch_latest_alarm(
+                    org_id, alarms, now
+                )
 
                 result["organizations"][org_id] = {
                     "alarms": alarms,
                     "latest_alarm": latest_alarm,
                 }
-
-                if self.enable_appointments:
-
-                    start = now.isoformat()
-                    end = (now + timedelta(days=self.lookahead_days)).isoformat()
-
-                    appointments = await self.api.get_appointments(
-                        start=start,
-                        end=end,
-                        org_id=org_id,
-                    )
-
-                    cleaned = []
-
-                    for a in appointments:
-
-                        try:
-                            full = await self.api.get_appointment(a["id"])
-
-                            participants = full.get("participants", [])
-
-                            is_participant = False
-                            feedback_value = None
-
-                            for p in participants:
-                                if p.get("userID") == self.user_id:
-                                    is_participant = True
-                                    feedback_value = p.get("feedback", 0)
-                                    break
-
-                            if not is_participant:
-                                continue
-
-                            if feedback_value == 2:
-                                continue
-
-                            name = a.get("name", "")
-
-                            a["display_name"] = (
-                                f"[?] {name}" if feedback_value == 0 else name
-                            )
-
-                            cleaned.append(a)
-
-                        except Exception:
-                            continue
-
-                    result["appointments"][org_id] = cleaned
 
             self._active_orgs = active_org_ids
 
