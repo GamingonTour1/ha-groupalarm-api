@@ -7,6 +7,7 @@ import logging
 _LOGGER = logging.getLogger(__name__)
 
 BASE_URL = "https://app.groupalarm.com/api/v1"
+APP_URL = f"{BASE_URL}/app"
 
 
 class GroupAlarmAPI:
@@ -44,6 +45,28 @@ class GroupAlarmAPI:
             except Exception:
                 _LOGGER.error("Invalid JSON response: %s", text)
                 return {}
+
+    async def _post(self, url: str, payload: dict):
+
+        headers = self._headers()
+        headers["Content-Type"] = "application/json"
+
+        async with self.session.post(
+            url,
+            headers=headers,
+            json=payload,
+        ) as resp:
+
+            text = await resp.text()
+
+            if resp.status == 401:
+                raise Exception("Unauthorized - check API token")
+
+            if resp.status not in (200, 201, 204):
+                _LOGGER.error("GroupAlarm API error %s: %s", resp.status, text)
+                raise Exception(f"GroupAlarm API error {resp.status}: {text}")
+
+            return text
 
     async def get_organizations(self):
         url = f"{BASE_URL}/organizations"
@@ -96,3 +119,56 @@ class GroupAlarmAPI:
             return data
 
         return data.get("appointments", [])
+
+    async def get_main_device(self):
+        """Return the main app device of the token owner (needed for feedback)."""
+        return await self._get(f"{APP_URL}/devices/main")
+
+    async def get_devices(self, owner_id: int):
+        data = await self._get(f"{APP_URL}/device", params={"owner_id": owner_id})
+
+        if isinstance(data, list):
+            return data
+
+        return []
+
+    async def send_alarm_feedback(
+        self,
+        alarm_id: int,
+        device_id: int,
+        response: bool,
+        distance: int | None = None,
+        duration: int | None = None,
+    ):
+        """Accept (response=True) or decline (response=False) an alarm."""
+
+        payload = {
+            "alarmID": int(alarm_id),
+            "deviceID": int(device_id),
+            "response": bool(response),
+        }
+
+        answer_data = {}
+
+        if distance is not None:
+            answer_data["distance"] = int(distance)
+
+        if duration is not None:
+            answer_data["duration"] = int(duration)
+
+        if answer_data:
+            payload["answerData"] = answer_data
+
+        return await self._post(f"{APP_URL}/feedback", payload)
+
+    async def send_alarm_comment(self, alarm_id: int, device_id: int, comment: str):
+        """Attach a comment to the own alarm feedback."""
+
+        return await self._post(
+            f"{APP_URL}/feedback/comment",
+            {
+                "alarmID": int(alarm_id),
+                "deviceID": int(device_id),
+                "comment": comment,
+            },
+        )

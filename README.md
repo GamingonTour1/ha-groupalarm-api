@@ -23,6 +23,7 @@ Eine Home Assistant Integration für die **GroupAlarm API**, um Alarme, Einsätz
 - 📡 Automatische Aktualisierung via DataUpdateCoordinator (Polling)
 - 🧠 Zentrale Verarbeitung aller Organisationsdaten
 - 🔁 Binary Sensor für aktiven Alarmstatus
+- ✅ Alarme direkt aus Home Assistant zu- oder absagen (Buttons + Aktion)
 - 🧾 Vollständige Alarmdetails (Message, Event, Feedback, Resources)
 - 👤 Unterstützung mehrerer Organisationen
 - ⚙️ Konfiguration via UI (Config Flow + Options Flow)
@@ -149,11 +150,43 @@ Profilbild → **Profil**
 
 ---
 
+### ✅ Buttons
+
+| Entity                                | Beschreibung |
+|---------------------------------------|-------------|
+| `button.ORGNAME_accept_alarm`         | Sagt den letzten Alarm zu |
+| `button.ORGNAME_decline_alarm`        | Sagt den letzten Alarm ab |
+
+Die Buttons sind nur verfügbar, solange der letzte Alarm aktiv ist.
+
+---
+
 ### 📅 Kalender (optional)
 
 | Entity             | Beschreibung |
 |--------------------|-------------|
 | `calendar.ORGNAME` | Termine der Organisation |
+
+---
+
+## ✅ Alarm zu- oder absagen
+
+Rückmeldungen werden im Namen des Token-Inhabers gesendet. GroupAlarm verlangt dafür ein App-Gerät:
+verwendet wird das Hauptgerät deines Kontos (die GroupAlarm-App muss also auf mindestens einem Handy eingerichtet sein).
+
+Neben den Buttons gibt es die Aktion `groupalarm.send_alarm_feedback`:
+
+```yaml
+action: groupalarm.send_alarm_feedback
+data:
+  entity_id: sensor.ORGNAME_latest_alarm  # beantwortet den letzten Alarm dieser Organisation
+  response: true                          # true = Zusage, false = Absage
+  duration: 5                             # optional: Eintreffzeit in Minuten
+  distance: 3                             # optional: Entfernung in km
+  comment: "Komme direkt zum Gerätehaus"  # optional, max. 100 Zeichen
+```
+
+Statt `entity_id` kann auch eine konkrete `alarm_id` angegeben werden.
 
 ---
 

@@ -39,6 +39,78 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
 
         self.org_info = {}
         self.user_id = None
+        self.device_id = None
+
+    async def async_get_device_id(self) -> int:
+        """Return the app device ID used to send alarm feedback.
+
+        GroupAlarm requires a deviceID for every feedback. We use the main
+        device of the token owner and fall back to the first active device.
+        """
+
+        if self.device_id:
+            return self.device_id
+
+        device = None
+
+        try:
+            device = await self.api.get_main_device()
+        except Exception as err:
+            _LOGGER.debug("No main device found: %s", err)
+
+        if not device or not device.get("id"):
+
+            if not self.user_id:
+                user = await self.api.get_user()
+                self.user_id = user["id"]
+
+            devices = await self.api.get_devices(self.user_id)
+            active = [d for d in devices if d.get("active")] or devices
+            device = active[0] if active else None
+
+        if not device or not device.get("id"):
+            raise Exception(
+                "No GroupAlarm app device found for this account - "
+                "the GroupAlarm app must be installed on at least one phone"
+            )
+
+        self.device_id = int(device["id"])
+        return self.device_id
+
+    def get_latest_alarm_id(self, org_id: int) -> int | None:
+        org_data = (self.data or {}).get("organizations", {}).get(int(org_id))
+
+        if not org_data or not org_data.get("alarms"):
+            return None
+
+        return org_data["alarms"][0].get("id")
+
+    async def async_send_alarm_feedback(
+        self,
+        alarm_id: int,
+        response: bool,
+        comment: str | None = None,
+        distance: int | None = None,
+        duration: int | None = None,
+    ):
+        device_id = await self.async_get_device_id()
+
+        await self.api.send_alarm_feedback(
+            alarm_id=alarm_id,
+            device_id=device_id,
+            response=response,
+            distance=distance,
+            duration=duration,
+        )
+
+        if comment:
+            await self.api.send_alarm_comment(
+                alarm_id=alarm_id,
+                device_id=device_id,
+                comment=comment,
+            )
+
+        await self.async_request_refresh()
 
     def _build_self_feedback(self, alarm: dict):
         """Berechnet eigenes Feedback aus Alarmdaten"""

@@ -1,0 +1,39 @@
+send_alarm_feedback:
+  fields:
+    entity_id:
+      example: sensor.feuerwehr_latest_alarm
+      selector:
+        entity:
+          integration: groupalarm
+    alarm_id:
+      example: 7019296
+      selector:
+        number:
+          min: 1
+          max: 999999999999
+          mode: box
+    response:
+      required: true
+      default: true
+      selector:
+        boolean:
+    comment:
+      example: "Komme in 5 Minuten"
+      selector:
+        text:
+    duration:
+      example: 5
+      selector:
+        number:
+          min: 0
+          max: 600
+          unit_of_measurement: min
+          mode: box
+    distance:
+      example: 3
+      selector:
+        number:
+          min: 0
+          max: 1000
+          unit_of_measurement: km
+          mode: box

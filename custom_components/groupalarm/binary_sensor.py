@@ -1,14 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Lennox Matzerath (GamingonTour1)
 
-from datetime import datetime, timezone
-
 from homeassistant.components.binary_sensor import BinarySensorEntity
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
-from .utils import slugify
+from .utils import slugify, is_alarm_active
 
 
 async def async_setup_entry(
@@ -84,28 +82,4 @@ class GroupAlarmActiveBinarySensor(
         if not org_data:
             return False
 
-        latest = org_data.get("latest_alarm")
-
-        if not latest:
-            return False
-
-        end_date = latest.get("endDate")
-
-        if not end_date:
-            return True
-
-        try:
-            end_dt = datetime.fromisoformat(
-                end_date.replace(
-                    "Z",
-                    "+00:00",
-                )
-            )
-
-            return (
-                datetime.now(timezone.utc)
-                < end_dt
-            )
-
-        except ValueError:
-            return False
+        return is_alarm_active(org_data.get("latest_alarm"))
