@@ -11,7 +11,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .api import GroupAlarmApiError
 from .const import EVENT_NEW_ALARM
-from .utils import is_alarm_active
+from .utils import find_what3words, is_alarm_active
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -154,6 +154,7 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
                 "organization_name": org.get("name"),
                 "keyword": (alarm.get("event") or {}).get("name"),
                 "message": alarm.get("message"),
+                "what3words": find_what3words(alarm.get("message")),
                 "alarm_groups": alarm_groups(alarm.get("alarmResources")),
                 "start_date": alarm.get("startDate"),
                 "source": source,

@@ -7,7 +7,7 @@ from homeassistant.helpers.entity import Entity
 
 from .const import DOMAIN
 from .coordinator import alarm_groups
-from .utils import slugify
+from .utils import find_what3words, slugify, what3words_url
 
 
 async def async_setup_entry(
@@ -106,6 +106,8 @@ class GroupAlarmLatestSensor(CoordinatorEntity, Entity):
 
         return {
             "message": latest.get("message"),
+            "what3words": find_what3words(latest.get("message")),
+            "what3wordsUrl": what3words_url(find_what3words(latest.get("message"))),
             "event": latest.get("event"),
             "creator": alarms[0].get("creatorName"),
             "startDate": alarms[0].get("startDate"),
