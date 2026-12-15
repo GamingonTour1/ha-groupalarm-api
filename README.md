@@ -83,6 +83,7 @@ Nach der Einrichtung kannst du die Integration jederzeit über
 - 📅 Kalender aktivieren/deaktivieren
 - ⏱️ Scan Intervall (Polling) ändern
 - 📆 Termin-Vorschau (Lookahead Tage) ändern
+- 🚀 Zweiter Alarmierungsweg: Intervall in Sekunden (Standard 2, 0 = aus)
 
 <p align="center">
   <img src="img/options.png" width="400"><br>
@@ -157,7 +158,8 @@ Profilbild → **Profil**
 | `button.ORGNAME_accept_alarm`         | Sagt den letzten Alarm zu |
 | `button.ORGNAME_decline_alarm`        | Sagt den letzten Alarm ab |
 
-Die Buttons sind nur verfügbar, solange der letzte Alarm aktiv ist.
+Die Buttons sind nur verfügbar, solange der letzte Alarm aktiv ist und du noch keine Rückmeldung gegeben hast
+(GroupAlarm erlaubt keine Änderung einer Rückmeldung).
 
 ---
 
@@ -187,6 +189,55 @@ data:
 ```
 
 Statt `entity_id` kann auch eine konkrete `alarm_id` angegeben werden.
+
+Mit `response_variable` liefert die Aktion das Ergebnis zurück, statt bei einem Fehler abzubrechen:
+
+```yaml
+action: groupalarm.send_alarm_feedback
+data:
+  entity_id: sensor.ORGNAME_latest_alarm
+  response: true
+response_variable: rueckmeldung
+# rueckmeldung.result: sent | already_answered | alarm_closed | error | no_alarm
+# rueckmeldung.success, rueckmeldung.message, rueckmeldung.alarm_id
+```
+
+---
+
+## 🚨 Ereignis `groupalarm_new_alarm`
+
+Bei jedem neuen, laufenden Alarm einer ausgewählten Organisation feuert die Integration genau einmal das Ereignis
+`groupalarm_new_alarm`. Es eignet sich als Auslöser für Automationen:
+
+```yaml
+triggers:
+  - trigger: event
+    event_type: groupalarm_new_alarm
+    event_data:
+      organization_id: 12345
+```
+
+Daten: `alarm_id`, `organization_id`, `organization_name`, `keyword` (Stichwort), `message`, `alarm_groups`,
+`start_date`, `source` (`alarmed` = zweiter Alarmierungsweg, `alarm_list` = normale Abfrage).
+
+Alarme, die beim Start von Home Assistant schon laufen, lösen kein Ereignis aus.
+
+---
+
+## 🚀 Zweiter Alarmierungsweg
+
+Zusätzlich zur normalen Abfrage pro Organisation fragt die Integration mit **einer** Anfrage alle Alarme ab,
+in denen du persönlich alarmiert wurdest (`GET /alarms/alarmed`, alle Organisationen). Erkennt dieser Weg einen
+neuen Alarm zuerst, feuert er sofort das Ereignis und aktualisiert alle Entitäten. Fehler auf diesem Weg
+beeinflussen die Entitäten nicht. Alarme einer Organisation, in denen du nicht alarmiert wurdest, erkennt nur die
+normale Abfrage, deshalb laufen beide Wege nebeneinander.
+
+---
+
+## 🩺 Diagnose
+
+Unter **Einstellungen → Geräte & Dienste → GroupAlarm → ⋮ → Diagnose herunterladen** gibt es eine Datei mit dem
+Zustand beider Alarmierungswege (ohne Token, ohne Alarmtexte und ohne Daten anderer Mitglieder).
 
 ---
 

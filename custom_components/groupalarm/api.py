@@ -14,6 +14,15 @@ APP_URL = f"{BASE_URL}/app"
 REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=10)
 
 
+class GroupAlarmApiError(Exception):
+    """Error response from the GroupAlarm API."""
+
+    def __init__(self, status: int, text: str):
+        super().__init__(f"GroupAlarm API error {status}: {text}")
+        self.status = status
+        self.text = text
+
+
 class GroupAlarmAPI:
 
     def __init__(self, session: aiohttp.ClientSession, api_token: str):
@@ -39,11 +48,11 @@ class GroupAlarmAPI:
             text = await resp.text()
 
             if resp.status == 401:
-                raise Exception("Unauthorized - check API token")
+                raise GroupAlarmApiError(401, "Unauthorized - check API token")
 
             if resp.status != 200:
                 _LOGGER.error("GroupAlarm API error %s: %s", resp.status, text)
-                raise Exception(f"GroupAlarm API error {resp.status}: {text}")
+                raise GroupAlarmApiError(resp.status, text)
 
             try:
                 return await resp.json()
@@ -66,11 +75,11 @@ class GroupAlarmAPI:
             text = await resp.text()
 
             if resp.status == 401:
-                raise Exception("Unauthorized - check API token")
+                raise GroupAlarmApiError(401, "Unauthorized - check API token")
 
             if resp.status not in (200, 201, 204):
                 _LOGGER.error("GroupAlarm API error %s: %s", resp.status, text)
-                raise Exception(f"GroupAlarm API error {resp.status}: {text}")
+                raise GroupAlarmApiError(resp.status, text)
 
             return text
 
@@ -98,6 +107,23 @@ class GroupAlarmAPI:
             return data
 
         return data.get("alarms", [])
+
+    async def get_alarmed_alarms(self, limit: int = 5):
+        """Alarms the token owner was alarmed in, across all organizations.
+
+        One request for all organizations. Only contains alarms that actually
+        alarmed this user, so it complements (does not replace) get_alarms.
+        """
+
+        data = await self._get(
+            f"{BASE_URL}/alarms/alarmed",
+            params={"limit": limit},
+        )
+
+        if isinstance(data, list):
+            return data
+
+        return data.get("alarms", []) or []
 
     async def get_alarm(self, alarm_id: int):
         return await self._get(f"{BASE_URL}/alarm/{alarm_id}")

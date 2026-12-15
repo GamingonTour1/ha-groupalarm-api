@@ -20,6 +20,8 @@ from .const import (
     CONF_ENABLE_APPOINTMENTS,
     CONF_SCAN_INTERVAL,
     CONF_APPOINTMENT_LOOKAHEAD_DAYS,
+    CONF_ALARMED_SCAN_INTERVAL,
+    DEFAULT_ALARMED_SCAN_INTERVAL,
     DEFAULT_SCAN_INTERVAL,
     DEFAULT_APPOINTMENT_LOOKAHEAD_DAYS
 )
@@ -65,6 +67,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
             CONF_APPOINTMENT_LOOKAHEAD_DAYS,
             DEFAULT_APPOINTMENT_LOOKAHEAD_DAYS,
         ),
+        alarmed_scan_interval=entry.options.get(
+            CONF_ALARMED_SCAN_INTERVAL,
+            DEFAULT_ALARMED_SCAN_INTERVAL,
+        ),
     )
 
     await coordinator.async_config_entry_first_refresh()
@@ -75,6 +81,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
     entry.async_on_unload(entry.add_update_listener(update_listener))
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    coordinator.async_start_alarmed_polling()
+    entry.async_on_unload(coordinator.async_stop_alarmed_polling)
 
     _async_remove_stale_devices(hass, entry, coordinator.orgs)
 

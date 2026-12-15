@@ -19,6 +19,8 @@ from .const import (
     CONF_ENABLE_APPOINTMENTS,
     CONF_SCAN_INTERVAL,
     CONF_APPOINTMENT_LOOKAHEAD_DAYS,
+    CONF_ALARMED_SCAN_INTERVAL,
+    DEFAULT_ALARMED_SCAN_INTERVAL,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -45,6 +47,9 @@ class GroupAlarmOptionsFlow(config_entries.OptionsFlowWithConfigEntry):
         current_enabled = self.config_entry.options.get(CONF_ENABLE_APPOINTMENTS, False)
         current_scan = self.config_entry.options.get(CONF_SCAN_INTERVAL, 30)
         current_lookahead = self.config_entry.options.get(CONF_APPOINTMENT_LOOKAHEAD_DAYS, 30)
+        current_alarmed = self.config_entry.options.get(
+            CONF_ALARMED_SCAN_INTERVAL, DEFAULT_ALARMED_SCAN_INTERVAL
+        )
 
         options = [
             {"label": org["name"], "value": str(org["id"])}
@@ -61,6 +66,7 @@ class GroupAlarmOptionsFlow(config_entries.OptionsFlowWithConfigEntry):
                     CONF_ENABLE_APPOINTMENTS: user_input[CONF_ENABLE_APPOINTMENTS],
                     CONF_SCAN_INTERVAL: user_input[CONF_SCAN_INTERVAL],
                     CONF_APPOINTMENT_LOOKAHEAD_DAYS: user_input[CONF_APPOINTMENT_LOOKAHEAD_DAYS],
+                    CONF_ALARMED_SCAN_INTERVAL: user_input[CONF_ALARMED_SCAN_INTERVAL],
                 },
             )
 
@@ -92,6 +98,11 @@ class GroupAlarmOptionsFlow(config_entries.OptionsFlowWithConfigEntry):
                     CONF_APPOINTMENT_LOOKAHEAD_DAYS,
                     default=current_lookahead,
                 ): vol.All(vol.Coerce(int), vol.Range(min=1, max=365)),
+
+                vol.Required(
+                    CONF_ALARMED_SCAN_INTERVAL,
+                    default=current_alarmed,
+                ): vol.All(vol.Coerce(int), vol.Range(min=0, max=3600)),
             }),
             errors=errors,
         )

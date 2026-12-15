@@ -37,7 +37,11 @@
           "organizations": "Organisations",
           "enable_appointments": "Activer le calendrier des rendez-vous",
           "scan_interval": "Intervalle d'analyse (secondes)",
-          "appointment_lookahead_days": "Nombre de jours à l'avance pour les rendez-vous"
+          "appointment_lookahead_days": "Nombre de jours à l'avance pour les rendez-vous",
+          "alarmed_scan_interval": "Deuxième voie d’alarme : intervalle en secondes (0 = désactivé)"
+        },
+        "data_description": {
+          "alarmed_scan_interval": "Interroge en plus, en une seule requête, toutes les alarmes dans lesquelles vous avez été alerté (toutes organisations). Fonctionne en parallèle et signale immédiatement les nouvelles alarmes."
         }
       }
     },
@@ -48,7 +52,7 @@
   "services": {
     "send_alarm_feedback": {
       "name": "Envoyer une réponse à l'alarme",
-      "description": "Accepter ou refuser une alarme GroupAlarm en tant que propriétaire du jeton API.",
+      "description": "Accepter ou refuser une alarme GroupAlarm en tant que propriétaire du jeton API. Renvoie le résultat (sent, already_answered, alarm_closed, error, no_alarm) lorsque l’action est appelée avec une réponse.",
       "fields": {
         "entity_id": {
           "name": "Entité de l'organisation",
