@@ -217,10 +217,18 @@ triggers:
       organization_id: 12345
 ```
 
-Daten: `alarm_id`, `organization_id`, `organization_name`, `keyword` (Stichwort), `message`, `alarm_groups`,
+Daten: `alarm_id`, `organization_id`, `organization_name`, `keyword` (Stichwort), `message`, `what3words`, `alarm_groups`,
 `start_date`, `source` (`alarmed` = zweiter Alarmierungsweg, `alarm_list` = normale Abfrage).
 
 Alarme, die beim Start von Home Assistant schon laufen, lösen kein Ereignis aus.
+
+---
+
+## 📍 what3words
+
+Steht im Alarmtext eine what3words-Adresse (z. B. `///tisch.lampe.wald` oder `W3W: tisch.lampe.wald`), liefert der
+Latest-Alarm-Sensor sie als Attribut `what3words` und als Link `what3wordsUrl` (`https://w3w.co/…`, öffnet App oder Karte).
+Eine Umrechnung in Koordinaten findet nicht statt (dafür wäre ein kostenpflichtiger what3words-API-Schlüssel nötig).
 
 ---
 

@@ -22,7 +22,7 @@ def make_alarm(alarm_id, end=None, org=ORG, self_state="WAITING"):
     return {
         "id": alarm_id, "organizationID": org,
         "startDate": "2026-12-15T17:00:00Z", "endDate": end,
-        "creatorName": "Leitstelle", "message": "Text", "event": {"name": "T-VUK1"},
+        "creatorName": "Leitstelle", "message": "Text ///tisch.lampe.wald", "event": {"name": "T-VUK1"},
         "alarmResources": {"scenarios": [{"name": "03_ROD Rüstzug 1"}]},
         "feedback": [{"userID": USER, "feedback": False, "state": self_state}],
     }
@@ -106,6 +106,10 @@ async def test_alarmed_path_detects_first_and_fires_once(hass):
     assert data["alarm_id"] == 200 and data["source"] == "alarmed"
     assert data["keyword"] == "T-VUK1" and data["organization_name"] == "Feuerwehr Rodenberg"
     assert data["alarm_groups"] == ["03_ROD Rüstzug 1"]
+    assert data["what3words"] == "tisch.lampe.wald"
+    attrs = hass.states.get("sensor.feuerwehr_rodenberg_latest_alarm").attributes
+    assert attrs["what3words"] == "tisch.lampe.wald"
+    assert attrs["what3wordsUrl"] == "https://w3w.co/tisch.lampe.wald"
     # it also triggered an immediate refresh of the entities
     assert hass.states.get("sensor.feuerwehr_rodenberg_latest_alarm").state == "200"
     assert hass.states.get("binary_sensor.feuerwehr_rodenberg_active").state == "on"
