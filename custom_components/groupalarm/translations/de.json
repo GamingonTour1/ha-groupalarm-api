@@ -37,7 +37,11 @@
           "organizations": "Organisationen",
           "enable_appointments": "Terminkalender aktivieren",
           "scan_interval": "Prüfintervall (Sekunden)",
-          "appointment_lookahead_days": "Termine im Voraus laden (Tage)"
+          "appointment_lookahead_days": "Termine im Voraus laden (Tage)",
+          "alarmed_scan_interval": "Zweiter Alarmierungsweg: Intervall in Sekunden (0 = aus)"
+        },
+        "data_description": {
+          "alarmed_scan_interval": "Fragt zusätzlich mit einer einzigen Anfrage alle Alarme ab, in denen du alarmiert wurdest (über alle Organisationen). Läuft neben der normalen Abfrage und meldet neue Alarme sofort."
         }
       }
     },
@@ -48,7 +52,7 @@
   "services": {
     "send_alarm_feedback": {
       "name": "Alarm-Rückmeldung senden",
-      "description": "Sagt einen GroupAlarm-Alarm als Inhaber des API-Tokens zu oder ab.",
+      "description": "Sagt einen GroupAlarm-Alarm als Inhaber des API-Tokens zu oder ab. Die Rückmeldung wird als Antwort zurückgegeben (Ergebnis: sent, already_answered, alarm_closed, error, no_alarm), wenn die Aktion mit Antwort aufgerufen wird.",
       "fields": {
         "entity_id": {
           "name": "Organisations-Entität",

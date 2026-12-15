@@ -37,7 +37,11 @@
           "organizations": "Organizations",
           "enable_appointments": "Enable appointments",
           "scan_interval": "Scan Interval (Seconds)",
-          "appointment_lookahead_days": "Appointment Lookahead (Days)"
+          "appointment_lookahead_days": "Appointment Lookahead (Days)",
+          "alarmed_scan_interval": "Second alarm path: interval in seconds (0 = off)"
+        },
+        "data_description": {
+          "alarmed_scan_interval": "Additionally polls, in one request, all alarms you were alarmed in (across all organizations). Runs next to the normal polling and reports new alarms immediately."
         }
       }
     },
@@ -48,7 +52,7 @@
   "services": {
     "send_alarm_feedback": {
       "name": "Send alarm feedback",
-      "description": "Accept or decline a GroupAlarm alarm as the owner of the API token.",
+      "description": "Accept or decline a GroupAlarm alarm as the owner of the API token. Returns the result (sent, already_answered, alarm_closed, error, no_alarm) when the action is called with a response.",
       "fields": {
         "entity_id": {
           "name": "Organization entity",

@@ -14,3 +14,10 @@ CONF_ENABLE_APPOINTMENTS = "enable_appointments"
 
 DEFAULT_SCAN_INTERVAL = 30
 DEFAULT_APPOINTMENT_LOOKAHEAD_DAYS = 30
+# Second alarm path: GET /alarms/alarmed (one request for all organizations),
+# polled on its own interval next to the per-organization alarm lists.
+# 0 switches it off.
+CONF_ALARMED_SCAN_INTERVAL = "alarmed_scan_interval"
+DEFAULT_ALARMED_SCAN_INTERVAL = 2
+
+EVENT_NEW_ALARM = "groupalarm_new_alarm"

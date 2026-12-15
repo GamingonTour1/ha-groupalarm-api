@@ -5,8 +5,12 @@ from datetime import timedelta, datetime, timezone
 import asyncio
 import logging
 
+from homeassistant.core import callback
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
+from .api import GroupAlarmApiError
+from .const import EVENT_NEW_ALARM
 from .utils import is_alarm_active
 
 _LOGGER = logging.getLogger(__name__)
@@ -23,6 +27,28 @@ SLOW_REFRESH_RETRY = timedelta(minutes=1)
 
 MIN_SCAN_INTERVAL = 1
 
+# Results of async_send_alarm_feedback (also returned by the action).
+RESULT_SENT = "sent"
+RESULT_ALREADY_ANSWERED = "already_answered"
+RESULT_ALARM_CLOSED = "alarm_closed"
+RESULT_ERROR = "error"
+
+# Remember this many alarm IDs to fire the new-alarm event only once.
+KNOWN_ALARMS_MAX = 200
+
+
+def alarm_groups(alarm_resources) -> list[str]:
+    """Names of the alarmed scenarios (alarm groups)."""
+
+    if not isinstance(alarm_resources, dict):
+        return []
+
+    return [
+        s.get("name")
+        for s in alarm_resources.get("scenarios") or []
+        if isinstance(s, dict) and s.get("name")
+    ]
+
 
 class GroupAlarmCoordinator(DataUpdateCoordinator):
 
@@ -35,6 +61,7 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
         enable_appointments: bool,
         scan_interval: int = 30,
         appointment_lookahead_days: int = 30,
+        alarmed_scan_interval: int = 0,
     ):
 
         super().__init__(
@@ -62,6 +89,147 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
         self._appointments = {}
         self._alarm_cache = {}
         self._last_slow_refresh = None
+
+        # New-alarm detection shared by both alarm paths.
+        self._known_alarm_ids: list[int] = []
+        self._known_seeded = False
+
+        # Second alarm path (GET /alarms/alarmed).
+        self.alarmed_scan_interval = max(int(alarmed_scan_interval or 0), 0)
+        self._alarmed_unsub = None
+        self._alarmed_running = False
+        self.alarmed_stats = {
+            "enabled": self.alarmed_scan_interval > 0,
+            "interval": self.alarmed_scan_interval,
+            "polls": 0,
+            "errors": 0,
+            "last_error": None,
+            "last_success": None,
+            "detections": 0,
+            "last_detection": None,
+        }
+        self.list_stats = {"detections": 0, "last_detection": None}
+
+    # ------------------------------------------------------------------
+    # New-alarm event
+    # ------------------------------------------------------------------
+
+    def _seed_known_alarms(self, alarm_ids) -> None:
+        for alarm_id in alarm_ids:
+            if alarm_id and alarm_id not in self._known_alarm_ids:
+                self._known_alarm_ids.append(alarm_id)
+        self._known_seeded = True
+
+    @callback
+    def _async_handle_new_alarm(self, alarm: dict, source: str) -> bool:
+        """Fire EVENT_NEW_ALARM once per alarm, whichever path sees it first.
+
+        Returns True when the alarm was new.
+        """
+
+        alarm_id = alarm.get("id")
+        org_id = alarm.get("organizationID")
+
+        if not alarm_id or alarm_id in self._known_alarm_ids:
+            return False
+
+        self._known_alarm_ids.append(alarm_id)
+        del self._known_alarm_ids[:-KNOWN_ALARMS_MAX]
+
+        if not is_alarm_active(alarm):
+            # Seen for the first time but already closed (e.g. HA was down).
+            return False
+
+        stats = self.alarmed_stats if source == "alarmed" else self.list_stats
+        stats["detections"] += 1
+        stats["last_detection"] = datetime.now(timezone.utc).isoformat()
+
+        org = self.org_info.get(org_id, {})
+
+        self.hass.bus.async_fire(
+            EVENT_NEW_ALARM,
+            {
+                "alarm_id": alarm_id,
+                "organization_id": org_id,
+                "organization_name": org.get("name"),
+                "keyword": (alarm.get("event") or {}).get("name"),
+                "message": alarm.get("message"),
+                "alarm_groups": alarm_groups(alarm.get("alarmResources")),
+                "start_date": alarm.get("startDate"),
+                "source": source,
+            },
+        )
+
+        _LOGGER.info(
+            "New GroupAlarm alarm %s for organization %s (detected via %s)",
+            alarm_id,
+            org_id,
+            source,
+        )
+
+        return True
+
+    # ------------------------------------------------------------------
+    # Second alarm path: GET /alarms/alarmed
+    # ------------------------------------------------------------------
+
+    @callback
+    def async_start_alarmed_polling(self) -> None:
+        if self.alarmed_scan_interval <= 0 or self._alarmed_unsub:
+            return
+
+        self._alarmed_unsub = async_track_time_interval(
+            self.hass,
+            self._async_poll_alarmed,
+            timedelta(seconds=self.alarmed_scan_interval),
+            name=f"GroupAlarm {self.hub_name} alarmed poll",
+            cancel_on_shutdown=True,
+        )
+
+    @callback
+    def async_stop_alarmed_polling(self) -> None:
+        if self._alarmed_unsub:
+            self._alarmed_unsub()
+            self._alarmed_unsub = None
+
+    async def _async_poll_alarmed(self, _now=None) -> None:
+        """Poll the alarms of the token owner across all organizations.
+
+        Runs next to the normal per-organization polling. A new alarm of a
+        selected organization fires the event at once and triggers an
+        immediate refresh of all entities.
+        """
+
+        if self._alarmed_running or not self._known_seeded:
+            return
+
+        self._alarmed_running = True
+        stats = self.alarmed_stats
+
+        try:
+            alarms = await self.api.get_alarmed_alarms()
+        except Exception as err:  # never affects the entities
+            stats["errors"] += 1
+            stats["last_error"] = str(err)
+            _LOGGER.debug("GroupAlarm alarmed poll failed: %s", err)
+            return
+        finally:
+            self._alarmed_running = False
+            stats["polls"] += 1
+
+        stats["last_success"] = datetime.now(timezone.utc).isoformat()
+
+        new = False
+
+        for alarm in alarms:
+            if alarm.get("organizationID") not in self.orgs:
+                continue
+
+            if self._async_handle_new_alarm(alarm, "alarmed"):
+                new = True
+
+        if new:
+            await self.async_request_refresh()
 
     async def async_get_device_id(self) -> int:
         """Return the app device ID used to send alarm feedback.
@@ -116,6 +284,13 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
         alarm = self.get_latest_alarm_summary(org_id)
         return alarm.get("id") if alarm else None
 
+    def get_alarm_by_id(self, alarm_id: int) -> dict | None:
+        for org_data in (self.data or {}).get("organizations", {}).values():
+            for alarm in org_data.get("alarms") or []:
+                if alarm.get("id") == alarm_id:
+                    return alarm
+        return None
+
     async def async_send_alarm_feedback(
         self,
         alarm_id: int,
@@ -123,16 +298,59 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
         comment: str | None = None,
         distance: int | None = None,
         duration: int | None = None,
-    ):
-        device_id = await self.async_get_device_id()
+    ) -> dict:
+        """Send feedback and return what happened.
 
-        await self.api.send_alarm_feedback(
-            alarm_id=alarm_id,
-            device_id=device_id,
-            response=response,
-            distance=distance,
-            duration=duration,
-        )
+        The result dict has "result" (sent, already_answered, alarm_closed,
+        error), "success" and a human readable "message".
+        """
+
+        result = {
+            "alarm_id": alarm_id,
+            "response": bool(response),
+        }
+
+        known = self.get_alarm_by_id(alarm_id)
+
+        if known and not is_alarm_active(known):
+            return {
+                **result,
+                "success": False,
+                "result": RESULT_ALARM_CLOSED,
+                "message": "Alarm is already closed",
+            }
+
+        try:
+            device_id = await self.async_get_device_id()
+
+            await self.api.send_alarm_feedback(
+                alarm_id=alarm_id,
+                device_id=device_id,
+                response=response,
+                distance=distance,
+                duration=duration,
+            )
+        except GroupAlarmApiError as err:
+            if err.status == 409:
+                return {
+                    **result,
+                    "success": False,
+                    "result": RESULT_ALREADY_ANSWERED,
+                    "message": "Feedback was already given and cannot be changed",
+                }
+            return {
+                **result,
+                "success": False,
+                "result": RESULT_ERROR,
+                "message": str(err),
+            }
+        except Exception as err:
+            return {
+                **result,
+                "success": False,
+                "result": RESULT_ERROR,
+                "message": str(err) or err.__class__.__name__,
+            }
 
         if comment:
             # GroupAlarm accepts a comment right after the feedback with 200,
@@ -153,6 +371,13 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
                 self._alarm_cache.pop(org_id, None)
 
         await self.async_request_refresh()
+
+        return {
+            **result,
+            "success": True,
+            "result": RESULT_SENT,
+            "message": "Feedback sent",
+        }
 
     def _build_self_feedback(self, alarm: dict):
         """Berechnet eigenes Feedback aus Alarmdaten"""
@@ -336,6 +561,27 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
 
         return latest_alarm
 
+    def _detect_new_alarms_from_lists(self, organizations: dict) -> None:
+        """First path: new alarm IDs in the per-organization alarm lists."""
+
+        if not self._known_seeded:
+            # Do not fire for alarms that already existed at startup.
+            self._seed_known_alarms(
+                alarm.get("id")
+                for org_data in organizations.values()
+                for alarm in org_data.get("alarms") or []
+            )
+            return
+
+        for org_id, org_data in organizations.items():
+            alarms = org_data.get("alarms") or []
+            if not alarms:
+                continue
+
+            latest = dict(org_data.get("latest_alarm") or alarms[0])
+            latest.setdefault("organizationID", org_id)
+            self._async_handle_new_alarm(latest, "alarm_list")
+
     async def _async_update_data(self):
         """Fetch data from GroupAlarm.
 
@@ -373,6 +619,8 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
                     "alarms": alarms,
                     "latest_alarm": latest_alarm,
                 }
+
+            self._detect_new_alarms_from_lists(result["organizations"])
 
             return result
 

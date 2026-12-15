@@ -54,10 +54,17 @@ class GroupAlarmFeedbackButton(CoordinatorEntity, ButtonEntity):
 
     @property
     def available(self) -> bool:
-        # Only offer feedback while the latest alarm is still running
-        return super().available and self.coordinator.is_org_alarm_active(
+        # Only offer feedback while the latest alarm is still running and
+        # still waits for our answer (GroupAlarm does not allow changing it).
+        if not super().available or not self.coordinator.is_org_alarm_active(
             self.org_id
-        )
+        ):
+            return False
+
+        org_data = self.coordinator.data["organizations"].get(self.org_id) or {}
+        latest = org_data.get("latest_alarm") or {}
+
+        return (latest.get("selfFeedback") or {}).get("state") == "WAITING"
 
     async def async_press(self) -> None:
         alarm_id = self.coordinator.get_latest_alarm_id(self.org_id)
@@ -65,10 +72,12 @@ class GroupAlarmFeedbackButton(CoordinatorEntity, ButtonEntity):
         if not alarm_id:
             raise HomeAssistantError("No GroupAlarm alarm to answer")
 
-        try:
-            await self.coordinator.async_send_alarm_feedback(
-                alarm_id=alarm_id,
-                response=self.response,
+        result = await self.coordinator.async_send_alarm_feedback(
+            alarm_id=alarm_id,
+            response=self.response,
+        )
+
+        if not result["success"]:
+            raise HomeAssistantError(
+                f"GroupAlarm feedback failed: {result['message']}"
             )
-        except Exception as err:
-            raise HomeAssistantError(f"GroupAlarm feedback failed: {err}") from err

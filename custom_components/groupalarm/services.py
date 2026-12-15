@@ -3,7 +3,12 @@
 
 import voluptuous as vol
 
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.core import (
+    HomeAssistant,
+    ServiceCall,
+    ServiceResponse,
+    SupportsResponse,
+)
 from homeassistant.exceptions import ServiceValidationError, HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
@@ -63,7 +68,9 @@ def _resolve_from_entity(hass: HomeAssistant, entity_id: str):
     return coordinator, org_id
 
 
-async def _async_send_alarm_feedback(hass: HomeAssistant, call: ServiceCall):
+async def _async_send_alarm_feedback(
+    hass: HomeAssistant, call: ServiceCall
+) -> ServiceResponse:
 
     alarm_id = call.data.get(ATTR_ALARM_ID)
     entity_id = call.data.get(ATTR_ENTITY_ID)
@@ -82,28 +89,44 @@ async def _async_send_alarm_feedback(hass: HomeAssistant, call: ServiceCall):
         coordinator = coordinators[0]
 
     if not alarm_id:
+        if call.return_response:
+            return {
+                "success": False,
+                "result": "no_alarm",
+                "alarm_id": None,
+                "response": call.data[ATTR_RESPONSE],
+                "message": "No GroupAlarm alarm to answer",
+            }
         raise ServiceValidationError("No GroupAlarm alarm to answer")
 
-    try:
-        await coordinator.async_send_alarm_feedback(
-            alarm_id=alarm_id,
-            response=call.data[ATTR_RESPONSE],
-            comment=call.data.get(ATTR_COMMENT),
-            distance=call.data.get(ATTR_DISTANCE),
-            duration=call.data.get(ATTR_DURATION),
-        )
-    except Exception as err:
-        raise HomeAssistantError(f"GroupAlarm feedback failed: {err}") from err
+    result = await coordinator.async_send_alarm_feedback(
+        alarm_id=alarm_id,
+        response=call.data[ATTR_RESPONSE],
+        comment=call.data.get(ATTR_COMMENT),
+        distance=call.data.get(ATTR_DISTANCE),
+        duration=call.data.get(ATTR_DURATION),
+    )
+
+    if call.return_response:
+        # Callers asking for a response get the result instead of an error,
+        # so scripts can show why a feedback was not sent.
+        return result
+
+    if not result["success"]:
+        raise HomeAssistantError(f"GroupAlarm feedback failed: {result['message']}")
+
+    return None
 
 
 def async_setup_services(hass: HomeAssistant):
 
-    async def handle_send_alarm_feedback(call: ServiceCall):
-        await _async_send_alarm_feedback(hass, call)
+    async def handle_send_alarm_feedback(call: ServiceCall) -> ServiceResponse:
+        return await _async_send_alarm_feedback(hass, call)
 
     hass.services.async_register(
         DOMAIN,
         SERVICE_SEND_ALARM_FEEDBACK,
         handle_send_alarm_feedback,
         schema=SEND_ALARM_FEEDBACK_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
     )

@@ -6,6 +6,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.helpers.entity import Entity
 
 from .const import DOMAIN
+from .coordinator import alarm_groups
 from .utils import slugify
 
 
@@ -45,19 +46,6 @@ def _feedback_summary(feedback) -> dict:
             summary["waiting"] += 1
 
     return summary
-
-
-def _alarm_groups(alarm_resources) -> list[str]:
-    """Names of the alarmed scenarios (alarm groups)."""
-
-    if not isinstance(alarm_resources, dict):
-        return []
-
-    return [
-        s.get("name")
-        for s in alarm_resources.get("scenarios") or []
-        if isinstance(s, dict) and s.get("name")
-    ]
 
 
 class GroupAlarmLatestSensor(CoordinatorEntity, Entity):
@@ -123,7 +111,7 @@ class GroupAlarmLatestSensor(CoordinatorEntity, Entity):
             "startDate": alarms[0].get("startDate"),
             "endDate": alarms[0].get("endDate"),
             "alarmResources": latest.get("alarmResources"),
-            "alarmGroups": _alarm_groups(latest.get("alarmResources")),
+            "alarmGroups": alarm_groups(latest.get("alarmResources")),
             "optionalContent": latest.get("optionalContent"),
             "feedback": latest.get("feedback"),
             "feedbackSummary": _feedback_summary(latest.get("feedback")),
