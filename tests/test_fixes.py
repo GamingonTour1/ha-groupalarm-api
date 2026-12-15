@@ -50,14 +50,14 @@ class FakeAPI:
         return []
 
 
-async def _setup(hass):
+async def _setup(hass, api_cls=FakeAPI):
     entry = MockConfigEntry(
         domain="groupalarm",
         data={"api_token": "t", "hub_name": "Jannis"},
         options={"organizations": [ORG], "enable_appointments": False, "scan_interval": 5},
     )
     entry.add_to_hass(hass)
-    with patch("custom_components.groupalarm.GroupAlarmAPI", FakeAPI):
+    with patch("custom_components.groupalarm.GroupAlarmAPI", api_cls):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
     return entry
@@ -147,3 +147,84 @@ async def test_options_min_scan_interval(hass):
                 {"organizations": [str(ORG)], "enable_appointments": False,
                  "scan_interval": 0, "appointment_lookahead_days": 30},
             )
+
+
+class FeedbackAPI(FakeAPI):
+    sent = []
+
+    async def get_main_device(self):
+        return {"id": 42}
+
+    async def send_alarm_feedback(self, **kw):
+        FeedbackAPI.sent.append(("feedback", kw))
+
+    async def send_alarm_comment(self, **kw):
+        FeedbackAPI.sent.append(("comment", kw))
+
+
+async def test_feedback_service_and_button(hass):
+    FeedbackAPI.sent = []
+    with patch("custom_components.groupalarm.GroupAlarmAPI", FeedbackAPI), \
+         patch("custom_components.groupalarm.coordinator.COMMENT_DELAY_SECONDS", 0):
+        await _setup(hass, FeedbackAPI)
+        await hass.services.async_call(
+            "groupalarm", "send_alarm_feedback",
+            {"entity_id": "sensor.umweltschutzeinheit_latest_alarm", "response": False, "comment": "Test"},
+            blocking=True,
+        )
+        await hass.services.async_call(
+            "button", "press", {"entity_id": "button.umweltschutzeinheit_accept_alarm"}, blocking=True,
+        )
+    kinds = [k for k, _ in FeedbackAPI.sent]
+    assert kinds == ["feedback", "comment", "feedback"]
+    assert FeedbackAPI.sent[0][1]["alarm_id"] == 7041760 and FeedbackAPI.sent[0][1]["device_id"] == 42
+    assert FeedbackAPI.sent[0][1]["response"] is False and FeedbackAPI.sent[2][1]["response"] is True
+
+
+async def test_recorded_attributes_fit_recorder_limit(hass):
+    import json
+    from custom_components.groupalarm.sensor import GroupAlarmLatestSensor
+
+    class BigAPI(FakeAPI):
+        def _alarm(self):
+            a = super()._alarm()
+            a["feedback"] = [{"userID": i, "feedback": i % 2 == 0, "state": "RESPONDED",
+                              "responseTime": "2026-12-14T17:00:20Z", "userDistance": 0,
+                              "userDuration": 0, "userComment": None} for i in range(200)]
+            return a
+
+    await _setup(hass, BigAPI)
+    st = hass.states.get("sensor.umweltschutzeinheit_latest_alarm")
+    unrecorded = GroupAlarmLatestSensor._Entity__combined_unrecorded_attributes
+    recorded = {k: v for k, v in st.attributes.items() if k not in unrecorded}
+    assert len(json.dumps(recorded)) < 16384
+    assert len(json.dumps(dict(st.attributes))) > 16384
+    assert st.attributes["feedbackSummary"]["positive"] == 100
+
+
+async def test_new_alarm_and_api_error_recovery(hass):
+    with patch("custom_components.groupalarm.GroupAlarmAPI", FakeAPI):
+        await _setup(hass)
+        api = FakeAPI.inst
+        api.alarm_end = (dt_util.utcnow() - timedelta(seconds=1)).isoformat()
+        await _tick(hass)
+        assert hass.states.get("binary_sensor.umweltschutzeinheit_active").state == "off"
+
+        # API error -> unavailable, then recovery with a brand new alarm
+        orig = api.get_alarms
+        async def boom(*a, **kw):
+            raise TimeoutError
+        api.get_alarms = boom
+        await _tick(hass, 12)
+        assert hass.states.get("sensor.umweltschutzeinheit_latest_alarm").state == "unavailable"
+
+        new = api._alarm()
+        new.update(id=7050000, endDate=None)
+        async def alarms(*a, **kw):
+            return [new]
+        async def detail(alarm_id):
+            return dict(new)
+        api.get_alarms, api.get_alarm = alarms, detail
+        await _tick(hass, 18)
+        assert hass.states.get("sensor.umweltschutzeinheit_latest_alarm").state == "7050000"
+        assert hass.states.get("binary_sensor.umweltschutzeinheit_active").state == "on"
