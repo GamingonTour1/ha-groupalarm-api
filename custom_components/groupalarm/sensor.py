@@ -30,7 +30,43 @@ async def async_setup_entry(
     async_add_entities(entities)
 
 
+def _feedback_summary(feedback) -> dict:
+    """Count positive, negative and open answers of all alarmed members."""
+
+    summary = {"positive": 0, "negative": 0, "waiting": 0}
+
+    if not isinstance(feedback, list):
+        return summary
+
+    for entry in feedback:
+        if entry.get("state") == "RESPONDED":
+            summary["positive" if entry.get("feedback") else "negative"] += 1
+        elif entry.get("state") == "WAITING":
+            summary["waiting"] += 1
+
+    return summary
+
+
+def _alarm_groups(alarm_resources) -> list[str]:
+    """Names of the alarmed scenarios (alarm groups)."""
+
+    if not isinstance(alarm_resources, dict):
+        return []
+
+    return [
+        s.get("name")
+        for s in alarm_resources.get("scenarios") or []
+        if isinstance(s, dict) and s.get("name")
+    ]
+
+
 class GroupAlarmLatestSensor(CoordinatorEntity, Entity):
+
+    # feedback (one entry per alarmed member) and alarmResources (full label
+    # and organization tree) easily exceed the recorder's 16 KB limit, which
+    # makes Home Assistant drop *all* attributes from the history. Keep them
+    # in the live state for automations, but do not record them.
+    _unrecorded_attributes = frozenset({"feedback", "alarmResources"})
 
     def __init__(self, coordinator, org_id, entry):
         super().__init__(coordinator)
@@ -87,7 +123,9 @@ class GroupAlarmLatestSensor(CoordinatorEntity, Entity):
             "startDate": alarms[0].get("startDate"),
             "endDate": alarms[0].get("endDate"),
             "alarmResources": latest.get("alarmResources"),
+            "alarmGroups": _alarm_groups(latest.get("alarmResources")),
             "optionalContent": latest.get("optionalContent"),
             "feedback": latest.get("feedback"),
+            "feedbackSummary": _feedback_summary(latest.get("feedback")),
             "selfFeedback": latest.get("selfFeedback"),
         }

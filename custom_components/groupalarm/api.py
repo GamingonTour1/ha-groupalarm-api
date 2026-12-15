@@ -9,6 +9,10 @@ _LOGGER = logging.getLogger(__name__)
 BASE_URL = "https://app.groupalarm.com/api/v1"
 APP_URL = f"{BASE_URL}/app"
 
+# Without an explicit timeout aiohttp waits up to 5 minutes. A hanging request
+# would then block the (very short) alarm polling for that long.
+REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=10)
+
 
 class GroupAlarmAPI:
 
@@ -29,6 +33,7 @@ class GroupAlarmAPI:
             url,
             headers=self._headers(),
             params=params,
+            timeout=REQUEST_TIMEOUT,
         ) as resp:
 
             text = await resp.text()
@@ -55,6 +60,7 @@ class GroupAlarmAPI:
             url,
             headers=headers,
             json=payload,
+            timeout=REQUEST_TIMEOUT,
         ) as resp:
 
             text = await resp.text()

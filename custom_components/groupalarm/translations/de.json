@@ -40,6 +40,9 @@
           "appointment_lookahead_days": "Termine im Voraus laden (Tage)"
         }
       }
+    },
+    "error": {
+      "cannot_connect": "Verbindung zur GroupAlarm API fehlgeschlagen"
     }
   },
   "services": {

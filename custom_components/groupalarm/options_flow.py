@@ -86,12 +86,12 @@ class GroupAlarmOptionsFlow(config_entries.OptionsFlowWithConfigEntry):
                 vol.Required(
                     CONF_SCAN_INTERVAL,
                     default=current_scan,
-                ): int,
+                ): vol.All(vol.Coerce(int), vol.Range(min=1, max=3600)),
 
                 vol.Required(
                     CONF_APPOINTMENT_LOOKAHEAD_DAYS,
                     default=current_lookahead,
-                ): int,
+                ): vol.All(vol.Coerce(int), vol.Range(min=1, max=365)),
             }),
             errors=errors,
         )

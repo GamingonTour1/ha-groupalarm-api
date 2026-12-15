@@ -7,7 +7,7 @@ from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
-from .utils import slugify, is_alarm_active
+from .utils import slugify
 
 
 async def async_setup_entry(
@@ -52,18 +52,12 @@ class GroupAlarmFeedbackButton(CoordinatorEntity, ButtonEntity):
             model="Organization",
         )
 
-    def _latest_alarm(self):
-        org_data = self.coordinator.data["organizations"].get(self.org_id)
-
-        if not org_data:
-            return None
-
-        return org_data.get("latest_alarm")
-
     @property
     def available(self) -> bool:
         # Only offer feedback while the latest alarm is still running
-        return super().available and is_alarm_active(self._latest_alarm())
+        return super().available and self.coordinator.is_org_alarm_active(
+            self.org_id
+        )
 
     async def async_press(self) -> None:
         alarm_id = self.coordinator.get_latest_alarm_id(self.org_id)

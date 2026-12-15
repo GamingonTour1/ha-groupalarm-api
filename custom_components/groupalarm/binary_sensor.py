@@ -6,7 +6,7 @@ from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
-from .utils import slugify, is_alarm_active
+from .utils import slugify
 
 
 async def async_setup_entry(
@@ -75,11 +75,6 @@ class GroupAlarmActiveBinarySensor(
     @property
     def is_on(self):
 
-        org_data = self.coordinator.data["organizations"].get(
-            self.org_id
-        )
-
-        if not org_data:
-            return False
-
-        return is_alarm_active(org_data.get("latest_alarm"))
+        # Use the alarm list, which is fetched on every poll. The alarm details
+        # are cached and may lag behind when an alarm is closed.
+        return self.coordinator.is_org_alarm_active(self.org_id)
