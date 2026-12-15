@@ -40,6 +40,9 @@
           "appointment_lookahead_days": "Nombre de jours à l'avance pour les rendez-vous"
         }
       }
+    },
+    "error": {
+      "cannot_connect": "Échec de la connexion à l’API GroupAlarm"
     }
   },
   "services": {

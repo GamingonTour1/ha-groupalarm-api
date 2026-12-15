@@ -17,6 +17,12 @@ COMMENT_DELAY_SECONDS = 3
 # interval instead of on every (possibly very short) alarm poll.
 SLOW_REFRESH_INTERVAL = timedelta(minutes=10)
 
+# When the slow refresh fails, try again after this delay instead of waiting
+# for the full SLOW_REFRESH_INTERVAL (and instead of retrying on every poll).
+SLOW_REFRESH_RETRY = timedelta(minutes=1)
+
+MIN_SCAN_INTERVAL = 1
+
 
 class GroupAlarmCoordinator(DataUpdateCoordinator):
 
@@ -35,7 +41,9 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
             hass,
             logger=_LOGGER,
             name=hub_name,
-            update_interval=timedelta(seconds=scan_interval),
+            update_interval=timedelta(
+                seconds=max(int(scan_interval), MIN_SCAN_INTERVAL)
+            ),
         )
 
         self.api = api
@@ -91,13 +99,22 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
         self.device_id = int(device["id"])
         return self.device_id
 
-    def get_latest_alarm_id(self, org_id: int) -> int | None:
+    def get_latest_alarm_summary(self, org_id: int) -> dict | None:
+        """Latest alarm as reported by the alarm list (fresh on every poll)."""
+
         org_data = (self.data or {}).get("organizations", {}).get(int(org_id))
 
         if not org_data or not org_data.get("alarms"):
             return None
 
-        return org_data["alarms"][0].get("id")
+        return org_data["alarms"][0]
+
+    def is_org_alarm_active(self, org_id: int) -> bool:
+        return is_alarm_active(self.get_latest_alarm_summary(org_id))
+
+    def get_latest_alarm_id(self, org_id: int) -> int | None:
+        alarm = self.get_latest_alarm_summary(org_id)
+        return alarm.get("id") if alarm else None
 
     async def async_send_alarm_feedback(
         self,
@@ -185,11 +202,34 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
             or now - self._last_slow_refresh >= SLOW_REFRESH_INTERVAL
         )
 
+    async def _async_refresh_slow_data_safe(self, now: datetime) -> None:
+        """Run the slow refresh without letting its errors stop alarm polling.
+
+        Without any organizations loaded yet there is nothing to poll, so the
+        error is raised in that case only.
+        """
+
+        try:
+            await self._async_refresh_slow_data(now)
+        except Exception as err:
+            if not self._organizations:
+                raise
+
+            _LOGGER.warning(
+                "Refreshing GroupAlarm organizations/appointments failed, "
+                "keeping previous data: %s",
+                err,
+            )
+            # Retry after SLOW_REFRESH_RETRY.
+            self._last_slow_refresh = now - SLOW_REFRESH_INTERVAL + SLOW_REFRESH_RETRY
+
     async def _async_refresh_slow_data(self, now: datetime) -> None:
         """Refresh data that rarely changes: organizations, user, appointments."""
 
-        self._organizations = await self.api.get_organizations()
+        organizations = await self.api.get_organizations()
         user = await self.api.get_user()
+
+        self._organizations = organizations
         self.user_id = user["id"]
 
         for org in self._organizations:
@@ -261,7 +301,8 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
         """Return the latest alarm with details, reusing the cache when possible.
 
         Details (incl. feedback of all members) are only fetched again when a
-        new alarm appears, while the alarm is active, or on the slow refresh.
+        new alarm appears, while the alarm is active, when the alarm list
+        reports a changed end date, or on the slow refresh.
         """
 
         if not alarms:
@@ -274,6 +315,10 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
         if (
             cached
             and cached["id"] == alarm_id
+            # The cached details may still be from while the alarm was running
+            # (no endDate yet). Refetch as soon as the list reports another end
+            # date, otherwise the alarm would look active until the cache expires.
+            and cached.get("list_end_date") == alarms[0].get("endDate")
             and not is_alarm_active(alarms[0])
             and now - cached["fetched"] < SLOW_REFRESH_INTERVAL
         ):
@@ -285,6 +330,7 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
         self._alarm_cache[org_id] = {
             "id": alarm_id,
             "alarm": latest_alarm,
+            "list_end_date": alarms[0].get("endDate"),
             "fetched": now,
         }
 
@@ -303,14 +349,12 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
             now = datetime.now(timezone.utc)
 
             if self._slow_refresh_due(now):
-                await self._async_refresh_slow_data(now)
+                await self._async_refresh_slow_data_safe(now)
 
             result = {
                 "organizations": {},
                 "appointments": dict(self._appointments),
             }
-
-            active_org_ids = set()
 
             for org in self._organizations:
 
@@ -318,8 +362,6 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
 
                 if org_id not in self.orgs:
                     continue
-
-                active_org_ids.add(org_id)
 
                 alarms = await self.api.get_alarms(org_id)
 
@@ -331,8 +373,6 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
                     "alarms": alarms,
                     "latest_alarm": latest_alarm,
                 }
-
-            self._active_orgs = active_org_ids
 
             return result
 

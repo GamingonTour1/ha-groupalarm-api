@@ -40,6 +40,9 @@
           "appointment_lookahead_days": "Appointment Lookahead (Days)"
         }
       }
+    },
+    "error": {
+      "cannot_connect": "Connection to GroupAlarm API failed"
     }
   },
   "services": {

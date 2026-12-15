@@ -7,7 +7,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.device_registry import async_get as async_get_dev_registry
+from homeassistant.helpers import device_registry as dr
 
 from .api import GroupAlarmAPI
 from .coordinator import GroupAlarmCoordinator
@@ -76,7 +76,24 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
+    _async_remove_stale_devices(hass, entry, coordinator.orgs)
+
     return True
+
+
+def _async_remove_stale_devices(hass: HomeAssistant, entry: ConfigEntry, orgs):
+    """Remove devices of organizations that are no longer selected.
+
+    Devices of selected organizations are kept, so that their entities keep
+    area, labels and other settings across reloads and updates.
+    """
+
+    dev_reg = dr.async_get(hass)
+    wanted = {(DOMAIN, f"org_{int(org_id)}") for org_id in orgs}
+
+    for device in dr.async_entries_for_config_entry(dev_reg, entry.entry_id):
+        if not device.identifiers & wanted:
+            dev_reg.async_remove_device(device.id)
 
 
 async def update_listener(hass: HomeAssistant, entry: ConfigEntry):
@@ -91,19 +108,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry):
     )
 
     if unload_ok:
-
-        dev_reg = async_get_dev_registry(hass)
-        coordinator = hass.data[DOMAIN].get(entry.entry_id)
-
-        if coordinator:
-            for org_id in coordinator.orgs:
-                device_id = (DOMAIN, f"org_{org_id}")
-
-                device = dev_reg.async_get_device(identifiers={device_id})
-
-                if device:
-                    dev_reg.async_remove_device(device.id)
-
+        # Do not remove the devices here: unloading also happens on every
+        # reload, options change and update, and removing a device deletes its
+        # entities together with their settings. Devices of deselected
+        # organizations are cleaned up on the next setup instead.
         hass.data[DOMAIN].pop(entry.entry_id)
 
     return unload_ok
