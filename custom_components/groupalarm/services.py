@@ -2,14 +2,13 @@
 # Copyright 2026 Lennox Matzerath (GamingonTour1)
 
 import voluptuous as vol
-
 from homeassistant.core import (
     HomeAssistant,
     ServiceCall,
     ServiceResponse,
     SupportsResponse,
 )
-from homeassistant.exceptions import ServiceValidationError, HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -86,7 +85,18 @@ async def _async_send_alarm_feedback(
         if not coordinators:
             raise ServiceValidationError("GroupAlarm is not set up")
 
-        coordinator = coordinators[0]
+        # With several GroupAlarm entries use the one that knows the alarm.
+        coordinator = next(
+            (c for c in coordinators if c.get_alarm_by_id(alarm_id)), None
+        )
+
+        if coordinator is None:
+            if len(coordinators) > 1:
+                raise ServiceValidationError(
+                    "Alarm not found in any GroupAlarm entry; "
+                    "pass an entity of the organization"
+                )
+            coordinator = coordinators[0]
 
     if not alarm_id:
         if call.return_response:

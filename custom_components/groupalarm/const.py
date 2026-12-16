@@ -21,3 +21,5 @@ CONF_ALARMED_SCAN_INTERVAL = "alarmed_scan_interval"
 DEFAULT_ALARMED_SCAN_INTERVAL = 2
 
 EVENT_NEW_ALARM = "groupalarm_new_alarm"
+# Fired once when GroupAlarm rejects the API token (re-authentication needed).
+EVENT_AUTH_FAILED = "groupalarm_auth_failed"

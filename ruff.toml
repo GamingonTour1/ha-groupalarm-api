@@ -1,0 +1,12 @@
+target-version = "py313"
+line-length = 100
+
+[lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+ignore = [
+    "E501",  # long log/translation strings are fine
+    "B904",  # raise ... from err is used where it matters
+]
+
+[lint.isort]
+known-first-party = ["custom_components"]

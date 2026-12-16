@@ -2,7 +2,7 @@
   "config": {
     "step": {
       "user": {
-        "title": "GroupAlarm API DEV",
+        "title": "GroupAlarm API",
         "description": "Please enter your API token.",
         "data": {
           "hub_name": "Hub Name",
@@ -16,14 +16,23 @@
         "data": {
           "organizations": "Organizations"
         }
+      },
+      "reauth_confirm": {
+        "title": "Re-authenticate GroupAlarm",
+        "description": "GroupAlarm rejected the API token of \"{name}\". Please enter a new personal access token.",
+        "data": {
+          "api_token": "API Token"
+        }
       }
     },
     "abort": {
       "no_organizations": "No organizations found.",
-      "updated": "Configuration updated"
+      "updated": "Configuration updated",
+      "reauth_successful": "Re-authentication was successful"
     },
     "error": {
-      "cannot_connect": "Connection to GroupAlarm API failed"
+      "cannot_connect": "Connection to GroupAlarm API failed",
+      "invalid_auth": "The API token was rejected by GroupAlarm"
     }
   },
   "options": {
@@ -78,6 +87,26 @@
           "name": "Distance",
           "description": "Optional distance to the station in kilometers."
         }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "latest_alarm": {
+        "name": "Latest alarm"
+      }
+    },
+    "binary_sensor": {
+      "active": {
+        "name": "Active"
+      }
+    },
+    "button": {
+      "accept_alarm": {
+        "name": "Accept alarm"
+      },
+      "decline_alarm": {
+        "name": "Decline alarm"
       }
     }
   }

@@ -1,6 +1,5 @@
 """Tests for v2.3.0: second alarm path, new-alarm event, feedback result, diagnostics."""
 
-import custom_components.groupalarm  # noqa: F401
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -11,6 +10,7 @@ from pytest_homeassistant_custom_component.common import (
     async_fire_time_changed,
 )
 
+import custom_components.groupalarm  # noqa: F401
 from custom_components.groupalarm.api import GroupAlarmApiError
 
 ORG = 13955

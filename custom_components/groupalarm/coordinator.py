@@ -1,16 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Lennox Matzerath (GamingonTour1)
 
-from datetime import timedelta, datetime, timezone
 import asyncio
 import logging
+from datetime import UTC, datetime, timedelta
 
 from homeassistant.core import callback
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .api import GroupAlarmApiError
-from .const import EVENT_NEW_ALARM
+from .api import GroupAlarmApiError, GroupAlarmAuthError
+from .const import EVENT_AUTH_FAILED, EVENT_NEW_ALARM
 from .utils import find_what3words, is_alarm_active
 
 _LOGGER = logging.getLogger(__name__)
@@ -26,6 +27,10 @@ SLOW_REFRESH_INTERVAL = timedelta(minutes=10)
 SLOW_REFRESH_RETRY = timedelta(minutes=1)
 
 MIN_SCAN_INTERVAL = 1
+
+# The app device used for feedback is looked up again after this time, so a
+# new phone is picked up without reloading the integration.
+DEVICE_ID_TTL = timedelta(hours=1)
 
 # Results of async_send_alarm_feedback (also returned by the action).
 RESULT_SENT = "sent"
@@ -62,11 +67,13 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
         scan_interval: int = 30,
         appointment_lookahead_days: int = 30,
         alarmed_scan_interval: int = 0,
+        config_entry=None,
     ):
 
         super().__init__(
             hass,
             logger=_LOGGER,
+            config_entry=config_entry,
             name=hub_name,
             update_interval=timedelta(
                 seconds=max(int(scan_interval), MIN_SCAN_INTERVAL)
@@ -84,6 +91,8 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
         self.org_info = {}
         self.user_id = None
         self.device_id = None
+        self._device_id_fetched = None
+        self._auth_failed_reported = False
 
         self._organizations = []
         self._appointments = {}
@@ -142,7 +151,7 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
 
         stats = self.alarmed_stats if source == "alarmed" else self.list_stats
         stats["detections"] += 1
-        stats["last_detection"] = datetime.now(timezone.utc).isoformat()
+        stats["last_detection"] = datetime.now(UTC).isoformat()
 
         org = self.org_info.get(org_id, {})
 
@@ -201,7 +210,13 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
         immediate refresh of all entities.
         """
 
-        if self._alarmed_running or not self._known_seeded:
+        if (
+            self._alarmed_running
+            or not self._known_seeded
+            or self._auth_failed_reported
+        ):
+            # After a rejected token the normal polling stops until the
+            # entry is re-authenticated (and reloaded); so does this one.
             return
 
         self._alarmed_running = True
@@ -218,7 +233,7 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
             self._alarmed_running = False
             stats["polls"] += 1
 
-        stats["last_success"] = datetime.now(timezone.utc).isoformat()
+        stats["last_success"] = datetime.now(UTC).isoformat()
 
         new = False
 
@@ -239,7 +254,13 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
         device of the token owner and fall back to the first active device.
         """
 
-        if self.device_id:
+        now = datetime.now(UTC)
+
+        if (
+            self.device_id
+            and self._device_id_fetched
+            and now - self._device_id_fetched < DEVICE_ID_TTL
+        ):
             return self.device_id
 
         device = None
@@ -266,7 +287,15 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
             )
 
         self.device_id = int(device["id"])
+        self._device_id_fetched = now
         return self.device_id
+
+    @callback
+    def async_invalidate_device_id(self) -> None:
+        """Look up the app device again on the next feedback."""
+
+        self.device_id = None
+        self._device_id_fetched = None
 
     def get_latest_alarm_summary(self, org_id: int) -> dict | None:
         """Latest alarm as reported by the alarm list (fresh on every poll)."""
@@ -332,6 +361,9 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
                 duration=duration,
             )
         except GroupAlarmApiError as err:
+            if err.status != 409:
+                # The device may be gone (e.g. new phone): look it up again.
+                self.async_invalidate_device_id()
             if err.status == 409:
                 return {
                     **result,
@@ -437,6 +469,8 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
 
         try:
             await self._async_refresh_slow_data(now)
+        except GroupAlarmAuthError:
+            raise
         except Exception as err:
             if not self._organizations:
                 raise
@@ -593,7 +627,7 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
         """
 
         try:
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
 
             if self._slow_refresh_due(now):
                 await self._async_refresh_slow_data_safe(now)
@@ -623,7 +657,33 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
 
             self._detect_new_alarms_from_lists(result["organizations"])
 
+            self._auth_failed_reported = False
+
             return result
+
+        except GroupAlarmAuthError as err:
+            self._async_report_auth_failed()
+            raise ConfigEntryAuthFailed(
+                "GroupAlarm rejected the API token, please re-authenticate"
+            ) from err
 
         except Exception as err:
             raise UpdateFailed(str(err)) from err
+
+    @callback
+    def _async_report_auth_failed(self) -> None:
+        """Fire EVENT_AUTH_FAILED once until the token works again."""
+
+        if self._auth_failed_reported:
+            return
+
+        self._auth_failed_reported = True
+
+        entry = self.config_entry
+        self.hass.bus.async_fire(
+            EVENT_AUTH_FAILED,
+            {
+                "entry_id": entry.entry_id if entry else None,
+                "title": entry.title if entry else self.hub_name,
+            },
+        )

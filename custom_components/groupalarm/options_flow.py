@@ -2,8 +2,8 @@
 # Copyright 2026 Lennox Matzerath (GamingonTour1)
 
 import logging
-import voluptuous as vol
 
+import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
@@ -14,12 +14,12 @@ from homeassistant.helpers.selector import (
 
 from .api import GroupAlarmAPI
 from .const import (
-    CONF_API_TOKEN,
-    CONF_ORGANIZATIONS,
-    CONF_ENABLE_APPOINTMENTS,
-    CONF_SCAN_INTERVAL,
-    CONF_APPOINTMENT_LOOKAHEAD_DAYS,
     CONF_ALARMED_SCAN_INTERVAL,
+    CONF_API_TOKEN,
+    CONF_APPOINTMENT_LOOKAHEAD_DAYS,
+    CONF_ENABLE_APPOINTMENTS,
+    CONF_ORGANIZATIONS,
+    CONF_SCAN_INTERVAL,
     DEFAULT_ALARMED_SCAN_INTERVAL,
 )
 
@@ -38,8 +38,8 @@ class GroupAlarmOptionsFlow(config_entries.OptionsFlowWithConfigEntry):
         try:
             api = GroupAlarmAPI(session=session, api_token=api_token)
             organizations = await api.get_organizations()
-        except Exception as err:
-            _LOGGER.exception("Failed loading organizations: %s", err)
+        except Exception:
+            _LOGGER.exception("Failed loading organizations")
             organizations = []
             errors["base"] = "cannot_connect"
 

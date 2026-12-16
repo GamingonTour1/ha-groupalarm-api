@@ -125,6 +125,12 @@ Profilbild → **Profil**
 
 ## 📊 Entitäten
 
+Jede ausgewählte Organisation ist ein eigenes Gerät. Die Entitätsnamen werden in der Sprache von Home Assistant
+angezeigt (z. B. „Feuerwehr Rodenberg Letzter Alarm“), die Entitäts-IDs bleiben englisch und ändern sich beim
+Update nicht. Intern hängen die Entitäten an der Organisations-ID statt am Namen: Wird eine Organisation in
+GroupAlarm umbenannt, entstehen keine neuen Entitäten. Ältere Installationen werden beim ersten Start von 2.4.0
+automatisch umgestellt, Bereiche, Labels und Dashboards bleiben erhalten.
+
 ### 🧠 Sensor
 
 | Entity                        | Beschreibung |
@@ -167,7 +173,7 @@ Die Buttons sind nur verfügbar, solange der letzte Alarm aktiv ist und du noch 
 
 | Entity             | Beschreibung |
 |--------------------|-------------|
-| `calendar.ORGNAME` | Termine der Organisation |
+| `calendar.groupalarm_HUBNAME` | Termine aller ausgewählten Organisationen |
 
 ---
 
@@ -246,6 +252,30 @@ normale Abfrage, deshalb laufen beide Wege nebeneinander.
 
 Unter **Einstellungen → Geräte & Dienste → GroupAlarm → ⋮ → Diagnose herunterladen** gibt es eine Datei mit dem
 Zustand beider Alarmierungswege (ohne Token, ohne Alarmtexte und ohne Daten anderer Mitglieder).
+
+---
+
+## 🔑 Neu anmelden (abgelaufener API-Token)
+
+Lehnt GroupAlarm den API-Token ab (HTTP 401, z. B. weil der Schlüssel gelöscht wurde), hört die Integration auf
+abzufragen und Home Assistant zeigt unter **Einstellungen → Geräte & Dienste** „Neu konfigurieren / erneut
+authentifizieren“ an. Dort einen neuen Token eintragen; Organisationen, Optionen und Entitäten bleiben erhalten.
+
+Zusätzlich wird einmal das Ereignis `groupalarm_auth_failed` ausgelöst (Daten: `entry_id`, `title`), z. B. für
+eine Push-Nachricht:
+
+```yaml
+triggers:
+  - trigger: event
+    event_type: groupalarm_auth_failed
+actions:
+  - action: notify.mobile_app_mein_iphone
+    data:
+      title: GroupAlarm
+      message: "Login abgelaufen, bitte in Home Assistant neu anmelden"
+      data:
+        url: /config/integrations/integration/groupalarm
+```
 
 ---
 

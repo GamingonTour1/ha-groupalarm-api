@@ -1,34 +1,20 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Lennox Matzerath (GamingonTour1)
 
-from homeassistant.helpers.entity import DeviceInfo
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
-from homeassistant.helpers.entity import Entity
+from homeassistant.components.sensor import SensorEntity
 
 from .const import DOMAIN
 from .coordinator import alarm_groups
-from .utils import find_what3words, slugify, what3words_url
+from .entity import GroupAlarmOrgEntity
+from .utils import find_what3words, what3words_url
 
 
-async def async_setup_entry(
-    hass,
-    entry,
-    async_add_entities,
-):
+async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = hass.data[DOMAIN][entry.entry_id]
 
-    entities = []
-
-    for org_id in coordinator.orgs:
-        entities.append(
-            GroupAlarmLatestSensor(
-                coordinator,
-                org_id,
-                entry,
-            )
-        )
-
-    async_add_entities(entities)
+    async_add_entities(
+        GroupAlarmLatestSensor(coordinator, org_id) for org_id in coordinator.orgs
+    )
 
 
 def _feedback_summary(feedback) -> dict:
@@ -48,7 +34,10 @@ def _feedback_summary(feedback) -> dict:
     return summary
 
 
-class GroupAlarmLatestSensor(CoordinatorEntity, Entity):
+class GroupAlarmLatestSensor(GroupAlarmOrgEntity, SensorEntity):
+    """ID of the latest alarm of the organization, details as attributes."""
+
+    _attr_translation_key = "latest_alarm"
 
     # feedback (one entry per alarmed member) and alarmResources (full label
     # and organization tree) easily exceed the recorder's 16 KB limit, which
@@ -56,28 +45,11 @@ class GroupAlarmLatestSensor(CoordinatorEntity, Entity):
     # in the live state for automations, but do not record them.
     _unrecorded_attributes = frozenset({"feedback", "alarmResources"})
 
-    def __init__(self, coordinator, org_id, entry):
-        super().__init__(coordinator)
-
-        self.org_id = int(org_id)
-
-        org = coordinator.org_info.get(self.org_id, {})
-
-        org_name = org.get("name", f"Org {self.org_id}")
-        org_slug = slugify(org_name)
-
-        self._attr_name = f"{org_name} Latest Alarm"
-        self._attr_unique_id = f"{org_slug}_latest_alarm"
-
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, f"org_{self.org_id}")},
-            name=org_name,
-            manufacturer="GroupAlarm",
-            model="Organization",
-        )
+    def __init__(self, coordinator, org_id):
+        super().__init__(coordinator, org_id, "latest_alarm")
 
     @property
-    def state(self):
+    def native_value(self):
         org_data = self.coordinator.data["organizations"].get(self.org_id)
 
         if not org_data:

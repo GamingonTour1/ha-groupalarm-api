@@ -2,7 +2,7 @@
   "config": {
     "step": {
       "user": {
-        "title": "GroupAlarm API DEV",
+        "title": "GroupAlarm API",
         "description": "Veuillez saisir votre jeton API.",
         "data": {
           "hub_name": "Nom du hub",
@@ -16,14 +16,23 @@
         "data": {
           "organizations": "Organisations"
         }
+      },
+      "reauth_confirm": {
+        "title": "Réauthentifier GroupAlarm",
+        "description": "GroupAlarm a refusé le jeton API de « {name} ». Veuillez saisir un nouveau jeton d'accès personnel.",
+        "data": {
+          "api_token": "Jeton API"
+        }
       }
     },
     "abort": {
       "no_organizations": "Aucune organisation trouvée.",
-      "updated": "Configuration mise à jour"
+      "updated": "Configuration mise à jour",
+      "reauth_successful": "Réauthentification réussie"
     },
     "error": {
-      "cannot_connect": "Échec de la connexion à l’API GroupAlarm"
+      "cannot_connect": "Échec de la connexion à l’API GroupAlarm",
+      "invalid_auth": "Le jeton API a été refusé par GroupAlarm"
     }
   },
   "options": {
@@ -78,6 +87,26 @@
           "name": "Distance",
           "description": "Facultatif : distance jusqu'à la caserne en kilomètres."
         }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "latest_alarm": {
+        "name": "Dernière alarme"
+      }
+    },
+    "binary_sensor": {
+      "active": {
+        "name": "Active"
+      }
+    },
+    "button": {
+      "accept_alarm": {
+        "name": "Accepter l'alarme"
+      },
+      "decline_alarm": {
+        "name": "Refuser l'alarme"
       }
     }
   }
