@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Lennox Matzerath (GamingonTour1)
 
-from datetime import datetime, timezone
 import re
+from datetime import UTC, datetime
 
 
 def slugify(value: str) -> str:
@@ -40,7 +40,7 @@ def is_alarm_active(alarm: dict | None) -> bool:
     except ValueError:
         return False
 
-    return datetime.now(timezone.utc) < end_dt
+    return datetime.now(UTC) < end_dt
 
 
 # what3words addresses: three words joined by dots, e.g. ///tisch.lampe.wald

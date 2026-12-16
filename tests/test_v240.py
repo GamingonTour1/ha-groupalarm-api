@@ -1,0 +1,217 @@
+"""Tests for v2.4.0: unique ID migration, re-auth, device ID cache, service routing."""
+
+from datetime import timedelta
+from unittest.mock import patch
+
+import pytest
+from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_capture_events,
+)
+
+from custom_components.groupalarm.api import GroupAlarmApiError, GroupAlarmAuthError
+
+from .test_v230 import API, ORG, OTHER_ORG, make_alarm, tick
+
+OLD_IDS = {
+    "sensor": ("feuerwehr_rodenberg_latest_alarm", "sensor.feuerwehr_rodenberg_latest_alarm"),
+    "binary_sensor": ("feuerwehr_rodenberg_active", "binary_sensor.feuerwehr_rodenberg_active"),
+    "button": ("feuerwehr_rodenberg_alarm_accept", "button.feuerwehr_rodenberg_accept_alarm"),
+}
+
+
+def make_entry(minor_version=2, org=ORG):
+    return MockConfigEntry(
+        domain="groupalarm",
+        title="Jannis",
+        version=1,
+        minor_version=minor_version,
+        data={"api_token": "t", "hub_name": "Jannis"},
+        options={"organizations": [org], "enable_appointments": False,
+                 "scan_interval": 30, "alarmed_scan_interval": 0},
+    )
+
+
+async def start(hass, entry):
+    entry.add_to_hass(hass)
+    with patch("custom_components.groupalarm.GroupAlarmAPI", API):
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    return API.inst
+
+
+async def test_migrates_unique_ids_and_keeps_entity_ids(hass):
+    entry = make_entry(minor_version=1)
+    entry.add_to_hass(hass)
+
+    dev_reg = dr.async_get(hass)
+    ent_reg = er.async_get(hass)
+    device = dev_reg.async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={("groupalarm", f"org_{ORG}")}
+    )
+    for domain, (unique_id, entity_id) in OLD_IDS.items():
+        ent_reg.async_get_or_create(
+            domain, "groupalarm", unique_id, config_entry=entry, device_id=device.id,
+            suggested_object_id=entity_id.split(".", 1)[1],
+        )
+        ent_reg.async_update_entity(entity_id, labels={"groupalarm"})
+    ent_reg.async_get_or_create(
+        "calendar", "groupalarm", "groupalarm_jannis_calendar", config_entry=entry,
+        suggested_object_id="groupalarm_jannis",
+    )
+
+    await start(hass, entry)
+    assert entry.state is ConfigEntryState.LOADED
+    assert entry.minor_version == 2
+
+    expected = {
+        "sensor.feuerwehr_rodenberg_latest_alarm": f"org_{ORG}_latest_alarm",
+        "binary_sensor.feuerwehr_rodenberg_active": f"org_{ORG}_active",
+        "button.feuerwehr_rodenberg_accept_alarm": f"org_{ORG}_alarm_accept",
+        "calendar.groupalarm_jannis": f"{entry.entry_id}_calendar",
+    }
+    for entity_id, unique_id in expected.items():
+        reg = ent_reg.async_get(entity_id)
+        assert reg is not None, entity_id
+        assert reg.unique_id == unique_id
+    assert ent_reg.async_get("sensor.feuerwehr_rodenberg_latest_alarm").labels == {"groupalarm"}
+
+    # No duplicates were created next to the migrated entities
+    entities = er.async_entries_for_config_entry(ent_reg, entry.entry_id)
+    assert len(entities) == len({e.unique_id for e in entities}) == 5
+    assert all(not e.entity_id.endswith("_2") for e in entities)
+    assert hass.states.get("sensor.feuerwehr_rodenberg_latest_alarm").state == "100"
+
+
+async def test_translated_names_keep_english_entity_ids(hass):
+    await start(hass, make_entry())
+    for entity_id in (
+        "sensor.feuerwehr_rodenberg_latest_alarm",
+        "binary_sensor.feuerwehr_rodenberg_active",
+        "button.feuerwehr_rodenberg_accept_alarm",
+        "button.feuerwehr_rodenberg_decline_alarm",
+    ):
+        assert hass.states.get(entity_id) is not None, entity_id
+    state = hass.states.get("sensor.feuerwehr_rodenberg_latest_alarm")
+    assert state.attributes["friendly_name"] == "Feuerwehr Rodenberg Latest alarm"
+
+
+async def test_auth_failure_starts_reauth_and_fires_event_once(hass):
+    events = async_capture_events(hass, "groupalarm_auth_failed")
+    entry = make_entry()
+    api = await start(hass, entry)
+
+    async def denied(*a, **kw):
+        raise GroupAlarmAuthError()
+
+    api.get_alarms = denied
+    await tick(hass, 31)
+    await tick(hass, 31)
+
+    assert len(events) == 1
+    assert events[0].data == {"entry_id": entry.entry_id, "title": "Jannis"}
+    flows = hass.config_entries.flow.async_progress_by_handler("groupalarm")
+    assert [f["context"]["source"] for f in flows] == [SOURCE_REAUTH]
+    assert flows[0]["step_id"] == "reauth_confirm"
+
+
+async def test_reauth_flow_updates_token(hass):
+    entry = make_entry()
+    await start(hass, entry)
+
+    result = await entry.start_reauth_flow(hass)
+    assert result["step_id"] == "reauth_confirm"
+
+    class Denied(API):
+        async def get_organizations(self):
+            raise GroupAlarmAuthError()
+
+    with patch("custom_components.groupalarm.config_flow.GroupAlarmAPI", Denied):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"api_token": "wrong"}
+        )
+    assert result["errors"] == {"base": "invalid_auth"}
+
+    with (
+        patch("custom_components.groupalarm.config_flow.GroupAlarmAPI", API),
+        patch("custom_components.groupalarm.GroupAlarmAPI", API),
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"api_token": "new"}
+        )
+        await hass.async_block_till_done()
+    assert result["type"] == "abort" and result["reason"] == "reauth_successful"
+    assert entry.data["api_token"] == "new"
+    assert entry.data["hub_name"] == "Jannis"
+    assert entry.state is ConfigEntryState.LOADED
+
+
+async def test_device_id_is_refetched_after_error_and_ttl(hass):
+    entry = make_entry()
+    api = await start(hass, entry)
+    coordinator = hass.data["groupalarm"][entry.entry_id]
+    calls = []
+    devices = iter([{"id": 42}, {"id": 43}, {"id": 44}])
+
+    async def main_device():
+        device = next(devices)
+        calls.append(device["id"])
+        return device
+
+    api.get_main_device = main_device
+    api.org_alarms = [make_alarm(500)] + api.org_alarms
+    await tick(hass, 31)
+
+    assert (await coordinator.async_send_alarm_feedback(alarm_id=500, response=True))["success"]
+    assert api.sent[-1]["device_id"] == 42
+
+    # Feedback error: the device is looked up again next time
+    api.feedback_error = GroupAlarmApiError(400, "device unknown")
+    result = await coordinator.async_send_alarm_feedback(alarm_id=500, response=True)
+    assert not result["success"]
+    api.feedback_error = None
+    await coordinator.async_send_alarm_feedback(alarm_id=500, response=True)
+    assert api.sent[-1]["device_id"] == 43
+
+    # After the TTL it is looked up again as well
+    coordinator._device_id_fetched -= timedelta(hours=2)
+    await coordinator.async_send_alarm_feedback(alarm_id=500, response=True)
+    assert api.sent[-1]["device_id"] == 44
+    assert calls == [42, 43, 44]
+
+
+async def test_service_without_entity_picks_entry_that_knows_alarm(hass):
+    first = make_entry()
+    await start(hass, first)
+
+    class Second(API):
+        def __init__(self, *a, **kw):
+            super().__init__(*a, **kw)
+            self.org_alarms = [make_alarm(777, end="2026-12-01T10:00:00Z", org=OTHER_ORG)]
+
+        async def get_alarms(self, org_id, limit=10):
+            return [dict(a) for a in self.org_alarms] if org_id == OTHER_ORG else []
+
+    second = make_entry(org=OTHER_ORG)
+    second.add_to_hass(hass)
+    with patch("custom_components.groupalarm.GroupAlarmAPI", Second):
+        await hass.config_entries.async_setup(second.entry_id)
+        await hass.async_block_till_done()
+    second_api = API.inst
+
+    result = await hass.services.async_call(
+        "groupalarm", "send_alarm_feedback", {"alarm_id": 777, "response": False},
+        blocking=True, return_response=True,
+    )
+    assert result["result"] == "alarm_closed"
+    assert second_api.sent == []
+
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            "groupalarm", "send_alarm_feedback", {"alarm_id": 123456, "response": True},
+            blocking=True,
+        )

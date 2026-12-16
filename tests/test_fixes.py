@@ -70,7 +70,7 @@ async def _tick(hass, seconds=6):
 
 async def test_alarm_end_detected_on_next_poll(hass):
     with patch("custom_components.groupalarm.GroupAlarmAPI", FakeAPI):
-        entry = await _setup(hass)
+        await _setup(hass)
         api = FakeAPI.inst
         assert hass.states.get("binary_sensor.umweltschutzeinheit_active").state == "on"
         assert hass.states.get("button.umweltschutzeinheit_accept_alarm").state != "unavailable"
@@ -140,7 +140,8 @@ async def test_options_min_scan_interval(hass):
          patch("custom_components.groupalarm.options_flow.GroupAlarmAPI", FakeAPI):
         entry = await _setup(hass)
         result = await hass.config_entries.options.async_init(entry.entry_id)
-        import voluptuous as vol, pytest
+        import pytest
+        import voluptuous as vol
         with pytest.raises(vol.Invalid):
             await hass.config_entries.options.async_configure(
                 result["flow_id"],
@@ -183,6 +184,7 @@ async def test_feedback_service_and_button(hass):
 
 async def test_recorded_attributes_fit_recorder_limit(hass):
     import json
+
     from custom_components.groupalarm.sensor import GroupAlarmLatestSensor
 
     class BigAPI(FakeAPI):
@@ -211,7 +213,6 @@ async def test_new_alarm_and_api_error_recovery(hass):
         assert hass.states.get("binary_sensor.umweltschutzeinheit_active").state == "off"
 
         # API error -> unavailable, then recovery with a brand new alarm
-        orig = api.get_alarms
         async def boom(*a, **kw):
             raise TimeoutError
         api.get_alarms = boom

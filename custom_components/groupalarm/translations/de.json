@@ -2,7 +2,7 @@
   "config": {
     "step": {
       "user": {
-        "title": "GroupAlarm API DEV",
+        "title": "GroupAlarm API",
         "description": "Bitte gib deinen API Token ein.",
         "data": {
           "hub_name": "Hub Name",
@@ -16,14 +16,23 @@
         "data": {
           "organizations": "Organisationen"
         }
+      },
+      "reauth_confirm": {
+        "title": "GroupAlarm neu anmelden",
+        "description": "GroupAlarm hat den API-Token von \"{name}\" abgelehnt. Bitte gib einen neuen persönlichen Zugriffstoken ein.",
+        "data": {
+          "api_token": "API-Token"
+        }
       }
     },
     "abort": {
       "no_organizations": "Keine Organisationen gefunden.",
-      "updated": "Konfiguration aktualisiert"
+      "updated": "Konfiguration aktualisiert",
+      "reauth_successful": "Neu-Anmeldung erfolgreich"
     },
     "error": {
-      "cannot_connect": "Verbindung zur GroupAlarm API fehlgeschlagen"
+      "cannot_connect": "Verbindung zur GroupAlarm API fehlgeschlagen",
+      "invalid_auth": "GroupAlarm hat den API-Token abgelehnt"
     }
   },
   "options": {
@@ -78,6 +87,26 @@
           "name": "Entfernung",
           "description": "Optional: Entfernung zum Gerätehaus in Kilometern."
         }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "latest_alarm": {
+        "name": "Letzter Alarm"
+      }
+    },
+    "binary_sensor": {
+      "active": {
+        "name": "Aktiv"
+      }
+    },
+    "button": {
+      "accept_alarm": {
+        "name": "Alarm zusagen"
+      },
+      "decline_alarm": {
+        "name": "Alarm absagen"
       }
     }
   }

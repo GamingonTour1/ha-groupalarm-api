@@ -1,0 +1,28 @@
+# Changelog
+
+## 2.4.0
+
+- **Neu anmelden:** Ein abgelehnter API-Token (HTTP 401) startet die Home-Assistant-Neuanmeldung statt endloser
+  Fehler. Neues Ereignis `groupalarm_auth_failed` (einmal pro Störung). Der zweite Alarmierungsweg pausiert dabei.
+- **Übersetzte Entitätsnamen** (de/en/fr) über `has_entity_name`/`translation_key`; Entitäts-IDs bleiben gleich.
+- **Stabile Kennungen:** Unique IDs hängen an der Organisations-ID (`org_<id>_latest_alarm` …) statt am Namen;
+  Kalender an der Konfiguration. Automatische Migration (Config-Entry 1.1 → 1.2), Einstellungen bleiben erhalten.
+- **Rückmelde-Gerät:** Die Geräte-ID der GroupAlarm-App wird höchstens 1 Stunde gemerkt und nach einem Fehler
+  neu geholt (z. B. nach Handywechsel).
+- **Aktion `send_alarm_feedback` ohne Entität:** Bei mehreren GroupAlarm-Einträgen wird der genommen, der den
+  Alarm kennt, statt einfach der erste.
+- Kalender: fehlerhafte Termine werden übersprungen statt die ganze Liste abzubrechen.
+- Prüfungen im Repo: ruff und pytest als GitHub Action, `ruff.toml`, Testabhängigkeit fest versioniert.
+
+## 2.3.1
+
+- what3words-Adressen im Alarmtext erkennen (Attribute `what3words`, `what3wordsUrl`, Ereignisfeld).
+
+## 2.3.0
+
+- Zweiter Alarmierungsweg (`/alarms/alarmed`), Ereignis `groupalarm_new_alarm`, Rückgabewert der Rückmelde-Aktion,
+  Diagnose.
+
+## 2.2.2
+
+- Fehlerbehebungen: Alarmstatus aus der Alarmliste, keine Gerätelöschung beim Neuladen, Timeouts.

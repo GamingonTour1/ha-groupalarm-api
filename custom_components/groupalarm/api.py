@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Lennox Matzerath (GamingonTour1)
 
-import aiohttp
 import logging
+
+import aiohttp
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -21,6 +22,13 @@ class GroupAlarmApiError(Exception):
         super().__init__(f"GroupAlarm API error {status}: {text}")
         self.status = status
         self.text = text
+
+
+class GroupAlarmAuthError(GroupAlarmApiError):
+    """The API token was rejected (HTTP 401)."""
+
+    def __init__(self):
+        super().__init__(401, "Unauthorized - check API token")
 
 
 class GroupAlarmAPI:
@@ -48,7 +56,7 @@ class GroupAlarmAPI:
             text = await resp.text()
 
             if resp.status == 401:
-                raise GroupAlarmApiError(401, "Unauthorized - check API token")
+                raise GroupAlarmAuthError
 
             if resp.status != 200:
                 _LOGGER.error("GroupAlarm API error %s: %s", resp.status, text)
@@ -75,7 +83,7 @@ class GroupAlarmAPI:
             text = await resp.text()
 
             if resp.status == 401:
-                raise GroupAlarmApiError(401, "Unauthorized - check API token")
+                raise GroupAlarmAuthError
 
             if resp.status not in (200, 201, 204):
                 _LOGGER.error("GroupAlarm API error %s: %s", resp.status, text)

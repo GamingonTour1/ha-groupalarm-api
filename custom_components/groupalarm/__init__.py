@@ -4,27 +4,28 @@
 import logging
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import GroupAlarmAPI
-from .coordinator import GroupAlarmCoordinator
-from .services import async_setup_services
 from .const import (
-    DOMAIN,
+    CONF_ALARMED_SCAN_INTERVAL,
     CONF_API_TOKEN,
+    CONF_APPOINTMENT_LOOKAHEAD_DAYS,
+    CONF_ENABLE_APPOINTMENTS,
     CONF_HUB_NAME,
     CONF_ORGANIZATIONS,
-    CONF_ENABLE_APPOINTMENTS,
     CONF_SCAN_INTERVAL,
-    CONF_APPOINTMENT_LOOKAHEAD_DAYS,
-    CONF_ALARMED_SCAN_INTERVAL,
     DEFAULT_ALARMED_SCAN_INTERVAL,
+    DEFAULT_APPOINTMENT_LOOKAHEAD_DAYS,
     DEFAULT_SCAN_INTERVAL,
-    DEFAULT_APPOINTMENT_LOOKAHEAD_DAYS
+    DOMAIN,
 )
+from .coordinator import GroupAlarmCoordinator
+from .services import async_setup_services
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -71,6 +72,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
             CONF_ALARMED_SCAN_INTERVAL,
             DEFAULT_ALARMED_SCAN_INTERVAL,
         ),
+        config_entry=entry,
     )
 
     await coordinator.async_config_entry_first_refresh()
@@ -103,6 +105,65 @@ def _async_remove_stale_devices(hass: HomeAssistant, entry: ConfigEntry, orgs):
     for device in dr.async_entries_for_config_entry(dev_reg, entry.entry_id):
         if not device.identifiers & wanted:
             dev_reg.async_remove_device(device.id)
+
+
+# Suffixes of the unique IDs, which used to start with the organization name
+# (e.g. "umweltschutzeinheit_latest_alarm") and now start with its ID
+# ("org_13955_latest_alarm"), so that renaming an organization in GroupAlarm
+# does not create new entities.
+_UNIQUE_ID_SUFFIXES = ("_latest_alarm", "_alarm_accept", "_alarm_decline", "_active")
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Migrate old config entries."""
+
+    if entry.version > 1:
+        # Downgrade from a future version.
+        return False
+
+    if entry.minor_version < 2:
+        await _async_migrate_unique_ids(hass, entry)
+        hass.config_entries.async_update_entry(entry, minor_version=2)
+
+    return True
+
+
+async def _async_migrate_unique_ids(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Unique IDs per organization ID instead of organization name (1.1 -> 1.2).
+
+    Entity IDs, names, areas and labels are kept: only the unique ID changes.
+    """
+
+    dev_reg = dr.async_get(hass)
+
+    def org_id_of(device_id):
+        device = dev_reg.async_get(device_id) if device_id else None
+        for domain, identifier in device.identifiers if device else ():
+            if domain == DOMAIN and identifier.startswith("org_"):
+                return identifier[4:]
+        return None
+
+    @callback
+    def update_unique_id(entity: er.RegistryEntry):
+        if entity.unique_id.startswith("org_"):
+            return None
+
+        if entity.domain == "calendar":
+            new_id = f"{entry.entry_id}_calendar"
+            return None if entity.unique_id == new_id else {"new_unique_id": new_id}
+
+        org_id = org_id_of(entity.device_id)
+
+        if org_id is None:
+            return None
+
+        for suffix in _UNIQUE_ID_SUFFIXES:
+            if entity.unique_id.endswith(suffix):
+                return {"new_unique_id": f"org_{org_id}{suffix}"}
+
+        return None
+
+    await er.async_migrate_entries(hass, entry.entry_id, update_unique_id)
 
 
 async def update_listener(hass: HomeAssistant, entry: ConfigEntry):

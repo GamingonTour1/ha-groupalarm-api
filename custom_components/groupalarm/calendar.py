@@ -1,172 +1,80 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Lennox Matzerath (GamingonTour1)
 
+import logging
 from datetime import datetime
 
-from homeassistant.components.calendar import (
-    CalendarEntity,
-    CalendarEvent,
-)
-
-from homeassistant.helpers.update_coordinator import (
-    CoordinatorEntity,
-)
+from homeassistant.components.calendar import CalendarEntity, CalendarEvent
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 
+_LOGGER = logging.getLogger(__name__)
 
-async def async_setup_entry(
-    hass,
-    entry,
-    async_add_entities,
-):
 
+async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = hass.data[DOMAIN][entry.entry_id]
 
     if not coordinator.enable_appointments:
         return
 
-    async_add_entities(
-        [
-            GroupAlarmCalendar(
-                coordinator,
-            )
-        ]
+    async_add_entities([GroupAlarmCalendar(coordinator, entry)])
+
+
+def _to_event(appointment: dict) -> CalendarEvent:
+    return CalendarEvent(
+        summary=appointment.get("display_name", appointment.get("name", "")),
+        start=datetime.fromisoformat(appointment["startDate"]),
+        end=datetime.fromisoformat(appointment["endDate"]),
+        description=appointment.get("description", ""),
+        location=appointment.get("location", ""),
     )
 
 
-class GroupAlarmCalendar(
-    CoordinatorEntity,
-    CalendarEntity,
-):
+class GroupAlarmCalendar(CoordinatorEntity, CalendarEntity):
+    """Appointments of the selected organizations the user takes part in."""
 
-    def __init__(
-        self,
-        coordinator,
-    ):
+    def __init__(self, coordinator, entry):
         super().__init__(coordinator)
 
-        self._attr_name = (
-            f"GroupAlarm {coordinator.hub_name}"
-        )
+        self._attr_name = f"GroupAlarm {coordinator.hub_name}"
+        self._attr_unique_id = f"{entry.entry_id}_calendar"
 
-        self._attr_unique_id = (
-            f"groupalarm_{coordinator.hub_name}_calendar"
-        )
+    def _appointments(self) -> list[dict]:
+        appointments = []
+
+        for org_events in self.coordinator.data.get("appointments", {}).values():
+            appointments.extend(org_events)
+
+        return appointments
 
     @property
     def event(self):
-
-        appointments = []
-
-        for org_events in self.coordinator.data.get(
-            "appointments",
-            {},
-        ).values():
-
-            appointments.extend(org_events)
-
-        if not appointments:
-            return None
-
-        appointments.sort(
-            key=lambda x: x.get(
-                "startDate",
-                "",
-            )
+        appointments = sorted(
+            self._appointments(), key=lambda x: x.get("startDate", "")
         )
 
-        e = appointments[0]
+        for appointment in appointments:
+            try:
+                return _to_event(appointment)
+            except (KeyError, TypeError, ValueError):
+                continue
 
-        start = datetime.fromisoformat(
-            e["startDate"].replace(
-                "Z",
-                "+00:00",
-            )
-        )
+        return None
 
-        end = datetime.fromisoformat(
-            e["endDate"].replace(
-                "Z",
-                "+00:00",
-            )
-        )
-
-        return CalendarEvent(
-            summary=e.get(
-                "display_name",
-                e.get("name", ""),
-            ),
-            start=start,
-            end=end,
-            description=e.get(
-                "description",
-                "",
-            ),
-            location=e.get(
-                "location",
-                "",
-            ),
-        )
-
-    async def async_get_events(
-        self,
-        hass,
-        start_date,
-        end_date,
-    ):
-
+    async def async_get_events(self, hass, start_date, end_date):
         events = []
 
-        for org_events in self.coordinator.data.get(
-            "appointments",
-            {},
-        ).values():
+        for appointment in self._appointments():
+            try:
+                event = _to_event(appointment)
+            except (KeyError, TypeError, ValueError) as err:
+                _LOGGER.debug("Skipping invalid appointment: %s", err)
+                continue
 
-            for e in org_events:
+            if event.end < start_date or event.start > end_date:
+                continue
 
-                try:
-
-                    start = datetime.fromisoformat(
-                        e["startDate"].replace(
-                            "Z",
-                            "+00:00",
-                        )
-                    )
-
-                    end = datetime.fromisoformat(
-                        e["endDate"].replace(
-                            "Z",
-                            "+00:00",
-                        )
-                    )
-
-                    if (
-                        end < start_date
-                        or start > end_date
-                    ):
-                        continue
-
-                    events.append(
-                        CalendarEvent(
-                            summary=e.get(
-                                "display_name",
-                                e.get("name", ""),
-                            ),
-                            start=start,
-                            end=end,
-                            description=e.get(
-                                "description",
-                                "",
-                            ),
-                            location=e.get(
-                                "location",
-                                "",
-                            ),
-                        )
-                    )
-
-                except Exception:
-                    continue
+            events.append(event)
 
         return events
