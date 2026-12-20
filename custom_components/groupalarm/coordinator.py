@@ -7,11 +7,12 @@ from datetime import UTC, datetime, timedelta
 
 from homeassistant.core import callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import GroupAlarmApiError, GroupAlarmAuthError
-from .const import EVENT_AUTH_FAILED, EVENT_NEW_ALARM
+from .const import DOMAIN, EVENT_AUTH_FAILED, EVENT_NEW_ALARM
 from .utils import find_what3words, is_alarm_active
 
 _LOGGER = logging.getLogger(__name__)
@@ -658,6 +659,7 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
             self._detect_new_alarms_from_lists(result["organizations"])
 
             self._auth_failed_reported = False
+            self._async_clear_auth_issue()
 
             return result
 
@@ -680,6 +682,16 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
         self._auth_failed_reported = True
 
         entry = self.config_entry
+        if entry is not None:
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                f"auth_failed_{entry.entry_id}",
+                is_fixable=False,
+                severity=ir.IssueSeverity.ERROR,
+                translation_key="auth_failed",
+                translation_placeholders={"title": entry.title},
+            )
         self.hass.bus.async_fire(
             EVENT_AUTH_FAILED,
             {
@@ -687,3 +699,11 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
                 "title": entry.title if entry else self.hub_name,
             },
         )
+
+    @callback
+    def _async_clear_auth_issue(self) -> None:
+        """Remove the repair issue once the token works again."""
+
+        entry = self.config_entry
+        if entry is not None:
+            ir.async_delete_issue(self.hass, DOMAIN, f"auth_failed_{entry.entry_id}")

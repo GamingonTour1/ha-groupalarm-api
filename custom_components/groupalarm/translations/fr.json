@@ -109,5 +109,11 @@
         "name": "Refuser l'alarme"
       }
     }
+  },
+  "issues": {
+    "auth_failed": {
+      "title": "GroupAlarm : connexion expirée",
+      "description": "GroupAlarm a refusé l’accès « {title} » (jeton API expiré ou révoqué). Aucune alarme ne sera reçue. Veuillez vous réauthentifier dans Paramètres > Appareils et services > GroupAlarm."
+    }
   }
 }
