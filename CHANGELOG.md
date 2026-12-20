@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.5.0
+
+- **Reparatur-Hinweis:** Lehnt GroupAlarm den API-Token ab, erscheint in Home Assistant unter Einstellungen > System >
+  Reparaturen ein Hinweis (de/en/fr). Er verschwindet von selbst, sobald der Zugang wieder funktioniert.
+
 ## 2.4.0
 
 - **Neu anmelden:** Ein abgelehnter API-Token (HTTP 401) startet die Home-Assistant-Neuanmeldung statt endloser

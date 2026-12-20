@@ -109,5 +109,11 @@
         "name": "Decline alarm"
       }
     }
+  },
+  "issues": {
+    "auth_failed": {
+      "title": "GroupAlarm: sign-in expired",
+      "description": "GroupAlarm rejected the access “{title}” (API token expired or revoked). No alarms will arrive. Please re-authenticate under Settings > Devices & services > GroupAlarm."
+    }
   }
 }

@@ -109,5 +109,11 @@
         "name": "Alarm absagen"
       }
     }
+  },
+  "issues": {
+    "auth_failed": {
+      "title": "GroupAlarm: Anmeldung abgelaufen",
+      "description": "Der Zugang „{title}“ wurde von GroupAlarm abgelehnt (API-Token abgelaufen oder widerrufen). Es kommen keine Alarme mehr an. Bitte unter Einstellungen > Geräte & Dienste > GroupAlarm den Zugang neu anmelden."
+    }
   }
 }

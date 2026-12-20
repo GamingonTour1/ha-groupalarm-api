@@ -215,3 +215,30 @@ async def test_service_without_entity_picks_entry_that_knows_alarm(hass):
             "groupalarm", "send_alarm_feedback", {"alarm_id": 123456, "response": True},
             blocking=True,
         )
+
+
+async def test_auth_failure_creates_and_clears_repair_issue(hass):
+    from homeassistant.helpers import issue_registry as ir
+
+    entry = make_entry()
+    api = await start(hass, entry)
+    good = api.get_alarms
+
+    async def denied(*a, **kw):
+        raise GroupAlarmAuthError()
+
+    api.get_alarms = denied
+    await tick(hass, 31)
+
+    registry = ir.async_get(hass)
+    issue = registry.async_get_issue("groupalarm", f"auth_failed_{entry.entry_id}")
+    assert issue is not None
+    assert issue.translation_key == "auth_failed"
+    assert issue.severity == ir.IssueSeverity.ERROR
+
+    # Completing re-auth reloads the entry; the first good refresh clears the issue.
+    api.get_alarms = good
+    with patch("custom_components.groupalarm.GroupAlarmAPI", API):
+        await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+    assert registry.async_get_issue("groupalarm", f"auth_failed_{entry.entry_id}") is None
