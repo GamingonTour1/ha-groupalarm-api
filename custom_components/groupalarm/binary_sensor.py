@@ -5,14 +5,17 @@ from homeassistant.components.binary_sensor import BinarySensorEntity
 
 from .const import DOMAIN
 from .entity import GroupAlarmOrgEntity
+from .reachability import GroupAlarmReachableBinarySensor
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = hass.data[DOMAIN][entry.entry_id]
 
     async_add_entities(
-        GroupAlarmActiveBinarySensor(coordinator, org_id)
-        for org_id in coordinator.orgs
+        [
+            *(GroupAlarmActiveBinarySensor(coordinator, org_id) for org_id in coordinator.orgs),
+            GroupAlarmReachableBinarySensor(coordinator),
+        ]
     )
 
 

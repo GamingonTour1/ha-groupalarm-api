@@ -101,6 +101,7 @@ def _async_remove_stale_devices(hass: HomeAssistant, entry: ConfigEntry, orgs):
 
     dev_reg = dr.async_get(hass)
     wanted = {(DOMAIN, f"org_{int(org_id)}") for org_id in orgs}
+    wanted.add((DOMAIN, f"hub_{entry.entry_id}"))
 
     for device in dr.async_entries_for_config_entry(dev_reg, entry.entry_id):
         if not device.identifiers & wanted:

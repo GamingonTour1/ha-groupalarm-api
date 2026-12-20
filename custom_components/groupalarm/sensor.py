@@ -6,6 +6,7 @@ from homeassistant.components.sensor import SensorEntity
 from .const import DOMAIN
 from .coordinator import alarm_groups
 from .entity import GroupAlarmOrgEntity
+from .reachability import GroupAlarmLastSuccessSensor
 from .utils import find_what3words, what3words_url
 
 
@@ -13,7 +14,10 @@ async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = hass.data[DOMAIN][entry.entry_id]
 
     async_add_entities(
-        GroupAlarmLatestSensor(coordinator, org_id) for org_id in coordinator.orgs
+        [
+            *(GroupAlarmLatestSensor(coordinator, org_id) for org_id in coordinator.orgs),
+            GroupAlarmLastSuccessSensor(coordinator),
+        ]
     )
 
 
@@ -76,7 +80,16 @@ class GroupAlarmLatestSensor(GroupAlarmOrgEntity, SensorEntity):
         if not alarms:
             return {}
 
+        optional = latest.get("optionalContent")
+        optional = optional if isinstance(optional, dict) else {}
+        event = latest.get("event")
+        event = event if isinstance(event, dict) else {}
+
         return {
+            "keyword": event.get("name"),
+            "address": optional.get("address"),
+            "latitude": optional.get("latitude"),
+            "longitude": optional.get("longitude"),
             "message": latest.get("message"),
             "what3words": find_what3words(latest.get("message")),
             "what3wordsUrl": what3words_url(find_what3words(latest.get("message"))),

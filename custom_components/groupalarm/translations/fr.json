@@ -94,11 +94,17 @@
     "sensor": {
       "latest_alarm": {
         "name": "Dernière alarme"
+      },
+      "last_success": {
+        "name": "Dernière interrogation réussie"
       }
     },
     "binary_sensor": {
       "active": {
         "name": "Active"
+      },
+      "api_reachable": {
+        "name": "API joignable"
       }
     },
     "button": {

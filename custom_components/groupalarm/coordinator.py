@@ -94,6 +94,8 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
         self.device_id = None
         self._device_id_fetched = None
         self._auth_failed_reported = False
+        self.last_success: datetime | None = None
+        self.last_error: str | None = None
 
         self._organizations = []
         self._appointments = {}
@@ -660,16 +662,20 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
 
             self._auth_failed_reported = False
             self._async_clear_auth_issue()
+            self.last_success = datetime.now(UTC)
+            self.last_error = None
 
             return result
 
         except GroupAlarmAuthError as err:
+            self.last_error = "auth"
             self._async_report_auth_failed()
             raise ConfigEntryAuthFailed(
                 "GroupAlarm rejected the API token, please re-authenticate"
             ) from err
 
         except Exception as err:
+            self.last_error = str(err) or err.__class__.__name__
             raise UpdateFailed(str(err)) from err
 
     @callback
