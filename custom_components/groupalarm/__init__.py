@@ -77,6 +77,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
 
     await coordinator.async_config_entry_first_refresh()
 
+    _async_set_account_unique_id(hass, entry, coordinator.user_id)
+
     hass.data.setdefault(DOMAIN, {})
     hass.data[DOMAIN][entry.entry_id] = coordinator
 
@@ -90,6 +92,24 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
     _async_remove_stale_devices(hass, entry, coordinator.orgs)
 
     return True
+
+
+def _async_set_account_unique_id(hass: HomeAssistant, entry: ConfigEntry, user_id):
+    """Entries created before 2.7.1 have no unique ID: use the account ID."""
+
+    if entry.unique_id or not user_id:
+        return
+
+    unique_id = str(user_id)
+
+    if any(
+        other.unique_id == unique_id
+        for other in hass.config_entries.async_entries(DOMAIN)
+    ):
+        # Two old entries of the same account keep working side by side.
+        return
+
+    hass.config_entries.async_update_entry(entry, unique_id=unique_id)
 
 
 def _async_remove_stale_devices(hass: HomeAssistant, entry: ConfigEntry, orgs):

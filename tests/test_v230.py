@@ -81,7 +81,7 @@ async def setup(hass, alarmed=2, scan=30):
 
 async def tick(hass, seconds):
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=seconds))
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
 
 
 async def test_no_event_for_existing_alarm_at_startup(hass):

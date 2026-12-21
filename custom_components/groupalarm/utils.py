@@ -5,25 +5,6 @@ import re
 from datetime import UTC, datetime
 
 
-def slugify(value: str) -> str:
-
-    value = value.lower()
-
-    value = re.sub(
-        r"[^a-z0-9]+",
-        "_",
-        value,
-    )
-
-    value = re.sub(
-        r"_+",
-        "_",
-        value,
-    )
-
-    return value.strip("_")
-
-
 def is_alarm_active(alarm: dict | None) -> bool:
     """An alarm is active while it has no endDate or the endDate is in the future."""
 
@@ -37,8 +18,11 @@ def is_alarm_active(alarm: dict | None) -> bool:
 
     try:
         end_dt = datetime.fromisoformat(end_date.replace("Z", "+00:00"))
-    except ValueError:
+    except (ValueError, AttributeError):
         return False
+
+    if end_dt.tzinfo is None:
+        end_dt = end_dt.replace(tzinfo=UTC)
 
     return datetime.now(UTC) < end_dt
 

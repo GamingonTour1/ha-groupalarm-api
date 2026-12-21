@@ -2,7 +2,7 @@
 # Copyright 2026 Lennox Matzerath (GamingonTour1)
 
 import logging
-from datetime import datetime
+from datetime import UTC, datetime
 
 from homeassistant.components.calendar import CalendarEntity, CalendarEvent
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -54,11 +54,20 @@ class GroupAlarmCalendar(CoordinatorEntity, CalendarEntity):
             self._appointments(), key=lambda x: x.get("startDate", "")
         )
 
+        now = datetime.now(UTC)
+
         for appointment in appointments:
             try:
-                return _to_event(appointment)
+                event = _to_event(appointment)
             except (KeyError, TypeError, ValueError):
                 continue
+
+            # Appointments are refreshed every few minutes only: skip those
+            # that ended in the meantime.
+            if event.end.tzinfo is not None and event.end <= now:
+                continue
+
+            return event
 
         return None
 

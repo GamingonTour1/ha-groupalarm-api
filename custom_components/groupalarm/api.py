@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Lennox Matzerath (GamingonTour1)
 
+import json
 import logging
 
 import aiohttp
@@ -15,10 +16,18 @@ APP_URL = f"{BASE_URL}/app"
 REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=10)
 
 
+# Error bodies can be whole HTML pages (proxy, Cloudflare). Keep only the start
+# so exceptions, log lines and entity attributes stay small.
+MAX_ERROR_TEXT = 200
+
+
 class GroupAlarmApiError(Exception):
     """Error response from the GroupAlarm API."""
 
     def __init__(self, status: int, text: str):
+        text = (text or "").strip()
+        if len(text) > MAX_ERROR_TEXT:
+            text = text[:MAX_ERROR_TEXT] + "…"
         super().__init__(f"GroupAlarm API error {status}: {text}")
         self.status = status
         self.text = text
@@ -80,14 +89,18 @@ class GroupAlarmAPI:
                 raise GroupAlarmRateLimitError(text, _retry_after_seconds(resp))
 
             if resp.status != 200:
-                _LOGGER.error("GroupAlarm API error %s: %s", resp.status, text)
+                # The caller (coordinator) reports the error once; logging it
+                # here as well would flood the log while the API is down.
+                _LOGGER.debug("GroupAlarm API error %s: %s", resp.status, text[:500])
                 raise GroupAlarmApiError(resp.status, text)
 
             try:
-                return await resp.json()
-            except Exception:
-                _LOGGER.error("Invalid JSON response: %s", text)
-                return {}
+                return json.loads(text)
+            except ValueError as err:
+                # A 200 without JSON (maintenance or proxy page) must not look
+                # like "no alarms": report it as an error instead.
+                _LOGGER.debug("Invalid JSON response: %s", text[:500])
+                raise GroupAlarmApiError(resp.status, f"Invalid JSON response: {text}") from err
 
     async def _post(self, url: str, payload: dict):
 
@@ -111,7 +124,7 @@ class GroupAlarmAPI:
                 raise GroupAlarmRateLimitError(text, _retry_after_seconds(resp))
 
             if resp.status not in (200, 201, 204):
-                _LOGGER.error("GroupAlarm API error %s: %s", resp.status, text)
+                _LOGGER.debug("GroupAlarm API error %s: %s", resp.status, text[:500])
                 raise GroupAlarmApiError(resp.status, text)
 
             return text
@@ -139,7 +152,7 @@ class GroupAlarmAPI:
         if isinstance(data, list):
             return data
 
-        return data.get("alarms", [])
+        return (data.get("alarms") if isinstance(data, dict) else None) or []
 
     async def get_alarmed_alarms(self, limit: int = 5):
         """Alarms the token owner was alarmed in, across all organizations.
@@ -156,7 +169,7 @@ class GroupAlarmAPI:
         if isinstance(data, list):
             return data
 
-        return data.get("alarms", []) or []
+        return (data.get("alarms") if isinstance(data, dict) else None) or []
 
     async def get_alarm(self, alarm_id: int):
         return await self._get(f"{BASE_URL}/alarm/{alarm_id}")
