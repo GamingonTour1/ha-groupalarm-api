@@ -24,6 +24,23 @@ class GroupAlarmApiError(Exception):
         self.text = text
 
 
+class GroupAlarmRateLimitError(GroupAlarmApiError):
+    """The API asked us to slow down (HTTP 429)."""
+
+    def __init__(self, text: str, retry_after: float | None = None):
+        super().__init__(429, text)
+        self.retry_after = retry_after
+
+
+def _retry_after_seconds(resp) -> float | None:
+    """Seconds from a numeric Retry-After header, None if absent or not numeric."""
+
+    try:
+        return max(float(resp.headers.get("Retry-After", "")), 0.0)
+    except (TypeError, ValueError):
+        return None
+
+
 class GroupAlarmAuthError(GroupAlarmApiError):
     """The API token was rejected (HTTP 401)."""
 
@@ -58,6 +75,10 @@ class GroupAlarmAPI:
             if resp.status == 401:
                 raise GroupAlarmAuthError
 
+            if resp.status == 429:
+                _LOGGER.warning("GroupAlarm API asks to slow down (HTTP 429)")
+                raise GroupAlarmRateLimitError(text, _retry_after_seconds(resp))
+
             if resp.status != 200:
                 _LOGGER.error("GroupAlarm API error %s: %s", resp.status, text)
                 raise GroupAlarmApiError(resp.status, text)
@@ -84,6 +105,10 @@ class GroupAlarmAPI:
 
             if resp.status == 401:
                 raise GroupAlarmAuthError
+
+            if resp.status == 429:
+                _LOGGER.warning("GroupAlarm API asks to slow down (HTTP 429)")
+                raise GroupAlarmRateLimitError(text, _retry_after_seconds(resp))
 
             if resp.status not in (200, 201, 204):
                 _LOGGER.error("GroupAlarm API error %s: %s", resp.status, text)

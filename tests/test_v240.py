@@ -266,3 +266,67 @@ async def test_reachability_entities_and_alarm_attributes(hass):
     assert state.state == "off"
     assert "down" in state.attributes["last_error"]
     assert hass.states.get(last).state not in ("unknown", "unavailable")
+
+
+def test_backoff_seconds():
+    from custom_components.groupalarm.api import GroupAlarmRateLimitError
+    from custom_components.groupalarm.coordinator import backoff_seconds
+
+    assert backoff_seconds(3, 0) == 0
+    assert [backoff_seconds(3, n) for n in (1, 2, 3, 4, 5, 6)] == [3, 6, 12, 24, 48, 60]
+    # A numeric Retry-After wins when it is longer, but is capped at 5 minutes.
+    assert backoff_seconds(3, 1, GroupAlarmRateLimitError("x", 90)) == 90
+    assert backoff_seconds(3, 1, GroupAlarmRateLimitError("x", 9999)) == 300
+    assert backoff_seconds(3, 1, GroupAlarmRateLimitError("x", None)) == 3
+
+
+async def test_alarmed_poll_pauses_after_errors_and_recovers(hass):
+    entry = make_entry()
+    entry.add_to_hass(hass)
+    calls = []
+
+    class Flaky(API):
+        async def get_alarmed_alarms(self, limit=5):
+            calls.append(1)
+            if len(calls) <= 2:
+                raise GroupAlarmApiError(503, "down")
+            return []
+
+    with patch("custom_components.groupalarm.GroupAlarmAPI", Flaky):
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    coordinator = hass.data["groupalarm"][entry.entry_id]
+
+    await coordinator._async_poll_alarmed()
+    assert coordinator._alarmed_failures == 1
+    n = len(calls)
+    await coordinator._async_poll_alarmed()  # still paused: no request
+    assert len(calls) == n
+
+    coordinator._alarmed_pause_until = None
+    await coordinator._async_poll_alarmed()
+    assert coordinator._alarmed_failures == 2
+    coordinator._alarmed_pause_until = None
+    await coordinator._async_poll_alarmed()  # succeeds
+    assert coordinator._alarmed_failures == 0
+    assert coordinator._alarmed_pause_until is None
+
+
+async def test_list_poll_slows_down_after_errors_and_recovers(hass):
+    entry = make_entry()
+    api = await start(hass, entry)
+    coordinator = hass.data["groupalarm"][entry.entry_id]
+    good = api.get_alarms
+
+    async def broken(*a, **kw):
+        raise GroupAlarmApiError(503, "down")
+
+    api.get_alarms = broken
+    await tick(hass, 31)
+    assert coordinator.update_interval.total_seconds() == 30
+    await tick(hass, 31)
+    assert coordinator.update_interval.total_seconds() == 60
+
+    api.get_alarms = good
+    await tick(hass, 61)
+    assert coordinator.update_interval.total_seconds() == 30

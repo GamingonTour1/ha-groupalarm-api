@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.7.0
+
+- **Schonender zur API:** Bei Fehlern und bei HTTP 429 werden beide Abfragewege langsamer (Pause verdoppelt sich
+  bis 60 s, ein `Retry-After` des Servers wird bis 300 s beachtet) und gehen nach dem ersten Erfolg sofort wieder
+  auf Normaltempo. Im Normalbetrieb ändert sich nichts.
+- Der zweite Alarmweg fragt standardmäßig alle 3 statt 2 Sekunden (20 statt 30 Anfragen pro Minute). Wer den Wert
+  in den Optionen gespeichert hat, behält seinen Wert.
+
 ## 2.6.0
 
 - **Erreichbarkeit:** Neue Entitäten am Konto: Binärsensor „API erreichbar“ (aus, sobald die letzte Abfrage

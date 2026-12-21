@@ -18,7 +18,7 @@ DEFAULT_APPOINTMENT_LOOKAHEAD_DAYS = 30
 # polled on its own interval next to the per-organization alarm lists.
 # 0 switches it off.
 CONF_ALARMED_SCAN_INTERVAL = "alarmed_scan_interval"
-DEFAULT_ALARMED_SCAN_INTERVAL = 2
+DEFAULT_ALARMED_SCAN_INTERVAL = 3
 
 EVENT_NEW_ALARM = "groupalarm_new_alarm"
 # Fired once when GroupAlarm rejects the API token (re-authentication needed).
