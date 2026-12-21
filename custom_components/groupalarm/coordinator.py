@@ -11,7 +11,11 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .api import GroupAlarmApiError, GroupAlarmAuthError
+from .api import (
+    GroupAlarmApiError,
+    GroupAlarmAuthError,
+    GroupAlarmRateLimitError,
+)
 from .const import DOMAIN, EVENT_AUTH_FAILED, EVENT_NEW_ALARM
 from .utils import find_what3words, is_alarm_active
 
@@ -28,6 +32,26 @@ SLOW_REFRESH_INTERVAL = timedelta(minutes=10)
 SLOW_REFRESH_RETRY = timedelta(minutes=1)
 
 MIN_SCAN_INTERVAL = 1
+
+# After errors both alarm paths slow down (doubling each time) up to this many
+# seconds, and go back to normal speed with the first success. A Retry-After
+# header of the server is honoured up to MAX_RETRY_AFTER.
+MAX_BACKOFF = 60
+MAX_RETRY_AFTER = 300
+
+
+def backoff_seconds(base: float, failures: int, err: Exception | None = None) -> float:
+    """Pause after `failures` errors in a row (0 = no pause)."""
+
+    if failures <= 0:
+        return 0.0
+
+    delay = min(base * 2 ** (failures - 1), MAX_BACKOFF)
+
+    if isinstance(err, GroupAlarmRateLimitError) and err.retry_after:
+        delay = max(delay, min(err.retry_after, MAX_RETRY_AFTER))
+
+    return delay
 
 # The app device used for feedback is looked up again after this time, so a
 # new phone is picked up without reloading the integration.
@@ -110,6 +134,9 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
         self.alarmed_scan_interval = max(int(alarmed_scan_interval or 0), 0)
         self._alarmed_unsub = None
         self._alarmed_running = False
+        self._alarmed_failures = 0
+        self._alarmed_pause_until = None
+        self._list_failures = 0
         self.alarmed_stats = {
             "enabled": self.alarmed_scan_interval > 0,
             "interval": self.alarmed_scan_interval,
@@ -217,6 +244,10 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
             self._alarmed_running
             or not self._known_seeded
             or self._auth_failed_reported
+            or (
+                self._alarmed_pause_until is not None
+                and datetime.now(UTC) < self._alarmed_pause_until
+            )
         ):
             # After a rejected token the normal polling stops until the
             # entry is re-authenticated (and reloaded); so does this one.
@@ -230,6 +261,12 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
         except Exception as err:  # never affects the entities
             stats["errors"] += 1
             stats["last_error"] = str(err)
+            self._alarmed_failures += 1
+            self._alarmed_pause_until = datetime.now(UTC) + timedelta(
+                seconds=backoff_seconds(
+                    max(self.alarmed_scan_interval, 1), self._alarmed_failures, err
+                )
+            )
             _LOGGER.debug("GroupAlarm alarmed poll failed: %s", err)
             return
         finally:
@@ -237,6 +274,8 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
             stats["polls"] += 1
 
         stats["last_success"] = datetime.now(UTC).isoformat()
+        self._alarmed_failures = 0
+        self._alarmed_pause_until = None
 
         new = False
 
@@ -664,6 +703,10 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
             self._async_clear_auth_issue()
             self.last_success = datetime.now(UTC)
             self.last_error = None
+            self._list_failures = 0
+            self.update_interval = timedelta(
+                seconds=max(int(self.scan_interval), MIN_SCAN_INTERVAL)
+            )
 
             return result
 
@@ -676,6 +719,11 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
 
         except Exception as err:
             self.last_error = str(err) or err.__class__.__name__
+            self._list_failures += 1
+            base = max(int(self.scan_interval), MIN_SCAN_INTERVAL)
+            self.update_interval = timedelta(
+                seconds=max(base, backoff_seconds(base, self._list_failures, err))
+            )
             raise UpdateFailed(str(err)) from err
 
     @callback
