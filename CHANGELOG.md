@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.6.0
+
+- **Erreichbarkeit:** Neue Entitäten am Konto: Binärsensor „API erreichbar“ (aus, sobald die letzte Abfrage
+  fehlschlug, Attribut `last_error`) und Zeitstempel „Letzte erfolgreiche Abfrage“. Beide bleiben verfügbar,
+  auch wenn die API ausfällt.
+- **Alarm-Attribute:** `keyword` (Stichwort), `address`, `latitude`, `longitude` am Sensor „Letzter Alarm“, wenn
+  GroupAlarm sie liefert (`optionalContent`).
+
 ## 2.5.0
 
 - **Reparatur-Hinweis:** Lehnt GroupAlarm den API-Token ab, erscheint in Home Assistant unter Einstellungen > System >

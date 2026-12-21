@@ -82,7 +82,7 @@ async def test_migrates_unique_ids_and_keeps_entity_ids(hass):
 
     # No duplicates were created next to the migrated entities
     entities = er.async_entries_for_config_entry(ent_reg, entry.entry_id)
-    assert len(entities) == len({e.unique_id for e in entities}) == 5
+    assert len(entities) == len({e.unique_id for e in entities}) == 7
     assert all(not e.entity_id.endswith("_2") for e in entities)
     assert hass.states.get("sensor.feuerwehr_rodenberg_latest_alarm").state == "100"
 
@@ -242,3 +242,27 @@ async def test_auth_failure_creates_and_clears_repair_issue(hass):
         await hass.config_entries.async_reload(entry.entry_id)
         await hass.async_block_till_done()
     assert registry.async_get_issue("groupalarm", f"auth_failed_{entry.entry_id}") is None
+
+
+async def test_reachability_entities_and_alarm_attributes(hass):
+    from homeassistant.helpers import entity_registry as er
+
+    entry = make_entry()
+    api = await start(hass, entry)
+    reg = er.async_get(hass)
+    reach = "binary_sensor.jannis_api_reachable"
+    last = "sensor.jannis_last_successful_poll"
+    assert reg.async_get(reach).unique_id == f"hub_{entry.entry_id}_api_reachable"
+    assert reg.async_get(last).unique_id == f"hub_{entry.entry_id}_last_success"
+    assert hass.states.get(reach).state == "on"
+    assert hass.states.get(last).state not in ("unknown", "unavailable")
+
+    async def broken(*a, **kw):
+        raise GroupAlarmApiError(503, "down")
+
+    api.get_alarms = broken
+    await tick(hass, 31)
+    state = hass.states.get(reach)
+    assert state.state == "off"
+    assert "down" in state.attributes["last_error"]
+    assert hass.states.get(last).state not in ("unknown", "unavailable")
