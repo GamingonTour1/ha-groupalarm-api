@@ -12,6 +12,9 @@ from homeassistant.helpers.selector import (
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
 )
 
 from .api import GroupAlarmAPI, GroupAlarmAuthError
@@ -24,6 +27,9 @@ from .const import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+# Do not show the API token in clear text.
+TEXT_PASSWORD = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
 
 
 class GroupAlarmConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -45,23 +51,29 @@ class GroupAlarmConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
             try:
                 self._organizations = await api.get_organizations()
-
-                if not self._organizations:
-                    return self.async_abort(reason="no_organizations")
-
-                return await self.async_step_orgs()
+                user = await api.get_user()
+                user_id = str(user["id"])
 
             except GroupAlarmAuthError:
                 errors["base"] = "invalid_auth"
             except Exception:
                 _LOGGER.exception("Failed to fetch organizations")
                 errors["base"] = "cannot_connect"
+            else:
+                # One entry per GroupAlarm account.
+                await self.async_set_unique_id(user_id)
+                self._abort_if_unique_id_configured()
+
+                if not self._organizations:
+                    return self.async_abort(reason="no_organizations")
+
+                return await self.async_step_orgs()
 
         return self.async_show_form(
             step_id="user",
             data_schema=vol.Schema({
                 vol.Required(CONF_HUB_NAME): str,
-                vol.Required(CONF_API_TOKEN): str,
+                vol.Required(CONF_API_TOKEN): TEXT_PASSWORD,
                 vol.Optional(CONF_ENABLE_APPOINTMENTS, default=False): bool,
             }),
             errors=errors,
@@ -93,6 +105,9 @@ class GroupAlarmConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             for org in self._organizations
             if org["id"] not in used_orgs
         ]
+
+        if not options:
+            return self.async_abort(reason="already_configured")
 
         return self.async_show_form(
             step_id="orgs",
@@ -127,12 +142,17 @@ class GroupAlarmConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
             try:
                 await api.get_organizations()
+                user_id = str((await api.get_user())["id"])
             except GroupAlarmAuthError:
                 errors["base"] = "invalid_auth"
             except Exception:
                 _LOGGER.exception("Failed to check the new API token")
                 errors["base"] = "cannot_connect"
             else:
+                # Older entries get their unique ID on the next setup.
+                if entry.unique_id and entry.unique_id != user_id:
+                    return self.async_abort(reason="wrong_account")
+
                 return self.async_update_reload_and_abort(
                     entry,
                     data_updates={CONF_API_TOKEN: api_token},
@@ -140,7 +160,7 @@ class GroupAlarmConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         return self.async_show_form(
             step_id="reauth_confirm",
-            data_schema=vol.Schema({vol.Required(CONF_API_TOKEN): str}),
+            data_schema=vol.Schema({vol.Required(CONF_API_TOKEN): TEXT_PASSWORD}),
             description_placeholders={"name": entry.title},
             errors=errors,
         )
@@ -148,4 +168,4 @@ class GroupAlarmConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     @staticmethod
     def async_get_options_flow(config_entry):
         from .options_flow import GroupAlarmOptionsFlow
-        return GroupAlarmOptionsFlow(config_entry)
+        return GroupAlarmOptionsFlow()

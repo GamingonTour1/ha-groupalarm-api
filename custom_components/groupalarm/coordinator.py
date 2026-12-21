@@ -125,6 +125,8 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
         self._appointments = {}
         self._alarm_cache = {}
         self._last_slow_refresh = None
+        self._update_lock = asyncio.Lock()
+        self._detail_error_logged: set[int] = set()
 
         # New-alarm detection shared by both alarm paths.
         self._known_alarm_ids: list[int] = []
@@ -287,7 +289,9 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
                 new = True
 
         if new:
-            await self.async_request_refresh()
+            # Not async_request_refresh(): its debouncer can delay the update
+            # by up to 10 s, which is far too long right after a new alarm.
+            await self.async_refresh()
 
     async def async_get_device_id(self) -> int:
         """Return the app device ID used to send alarm feedback.
@@ -445,7 +449,7 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
             if cached["id"] == alarm_id:
                 self._alarm_cache.pop(org_id, None)
 
-        await self.async_request_refresh()
+        await self.async_refresh()
 
         return {
             **result,
@@ -479,7 +483,7 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
             }
 
         for entry in feedback_list:
-            if entry.get("userID") == user_id:
+            if isinstance(entry, dict) and entry.get("userID") == user_id:
                 return {
                     "feedback": entry.get("feedback", False),
                     "state": entry.get("state", "UNKNOWN"),
@@ -594,7 +598,11 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
 
                 cleaned.append(a)
 
-            except Exception:
+            except (GroupAlarmAuthError, GroupAlarmRateLimitError):
+                # Affects all appointments: keep the previous ones and retry.
+                raise
+            except Exception as err:
+                _LOGGER.debug("Skipping appointment %s: %s", a.get("id"), err)
                 continue
 
         return cleaned
@@ -626,7 +634,37 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
         ):
             return cached["alarm"]
 
-        latest_alarm = await self.api.get_alarm(alarm_id)
+        try:
+            latest_alarm = await self.api.get_alarm(alarm_id)
+            if not isinstance(latest_alarm, dict):
+                raise TypeError("alarm details are not an object")
+        except (GroupAlarmAuthError, GroupAlarmRateLimitError):
+            # Handled by the update itself (re-authentication, backoff).
+            raise
+        except Exception as err:
+            # The alarm list was fine: do not make every entity unavailable
+            # because the details of one alarm could not be loaded. Use the
+            # previous details of this alarm or else its list entry, and try
+            # again on the next poll.
+            _LOGGER.log(
+                logging.DEBUG
+                if alarm_id in self._detail_error_logged
+                else logging.WARNING,
+                "Loading details of GroupAlarm alarm %s failed: %s",
+                alarm_id,
+                str(err) or err.__class__.__name__,
+            )
+            self._detail_error_logged.add(alarm_id)
+
+            if cached and cached["id"] == alarm_id:
+                return cached["alarm"]
+
+            # Without a feedback list the own answer is UNKNOWN.
+            fallback = {"feedback": None, **alarms[0]}
+            fallback["selfFeedback"] = self._build_self_feedback(fallback)
+            return fallback
+
+        self._detail_error_logged.discard(alarm_id)
         latest_alarm["selfFeedback"] = self._build_self_feedback(latest_alarm)
 
         self._alarm_cache[org_id] = {
@@ -637,6 +675,13 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
         }
 
         return latest_alarm
+
+    async def _async_fetch_org(self, org_id: int, now: datetime) -> dict:
+        alarms = await self.api.get_alarms(org_id)
+
+        latest_alarm = await self._async_fetch_latest_alarm(org_id, alarms, now)
+
+        return {"alarms": alarms, "latest_alarm": latest_alarm}
 
     def _detect_new_alarms_from_lists(self, organizations: dict) -> None:
         """First path: new alarm IDs in the per-organization alarm lists."""
@@ -655,6 +700,20 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
             if not alarms:
                 continue
 
+            # Several alarms may have started since the last poll. Only look at
+            # those above the first known one: an old alarm can move up into
+            # the list when another one is deleted.
+            newer = []
+            for alarm in alarms:
+                if alarm.get("id") in self._known_alarm_ids:
+                    break
+                newer.append(alarm)
+
+            for alarm in reversed(newer[1:]):
+                self._async_handle_new_alarm(
+                    {"organizationID": org_id, **alarm}, "alarm_list"
+                )
+
             latest = dict(org_data.get("latest_alarm") or alarms[0])
             latest.setdefault("organizationID", org_id)
             self._async_handle_new_alarm(latest, "alarm_list")
@@ -668,6 +727,13 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
         short scan interval does not flood the API.
         """
 
+        # The alarmed path and the feedback refresh at once, possibly while a
+        # scheduled poll is still running. One at a time, so an older answer
+        # can never overwrite a newer one.
+        async with self._update_lock:
+            return await self._async_update_data_locked()
+
+    async def _async_update_data_locked(self):
         try:
             now = datetime.now(UTC)
 
@@ -679,23 +745,28 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
                 "appointments": dict(self._appointments),
             }
 
-            for org in self._organizations:
+            org_ids = [
+                org["id"] for org in self._organizations if org["id"] in self.orgs
+            ]
 
-                org_id = org["id"]
+            # Query the organizations in parallel (shorter reaction time with
+            # several organizations, and one slow organization does not delay
+            # the others). Errors are raised after all of them finished.
+            fetched = await asyncio.gather(
+                *(self._async_fetch_org(org_id, now) for org_id in org_ids),
+                return_exceptions=True,
+            )
 
-                if org_id not in self.orgs:
-                    continue
+            for item in fetched:
+                if isinstance(item, GroupAlarmAuthError):
+                    raise item
 
-                alarms = await self.api.get_alarms(org_id)
+            for item in fetched:
+                if isinstance(item, BaseException):
+                    raise item
 
-                latest_alarm = await self._async_fetch_latest_alarm(
-                    org_id, alarms, now
-                )
-
-                result["organizations"][org_id] = {
-                    "alarms": alarms,
-                    "latest_alarm": latest_alarm,
-                }
+            for org_id, org_data in zip(org_ids, fetched, strict=True):
+                result["organizations"][org_id] = org_data
 
             self._detect_new_alarms_from_lists(result["organizations"])
 
@@ -724,7 +795,7 @@ class GroupAlarmCoordinator(DataUpdateCoordinator):
             self.update_interval = timedelta(
                 seconds=max(base, backoff_seconds(base, self._list_failures, err))
             )
-            raise UpdateFailed(str(err)) from err
+            raise UpdateFailed(self.last_error) from err
 
     @callback
     def _async_report_auth_failed(self) -> None:

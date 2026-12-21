@@ -65,7 +65,7 @@ async def _setup(hass, api_cls=FakeAPI):
 
 async def _tick(hass, seconds=6):
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=seconds))
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
 
 
 async def test_alarm_end_detected_on_next_poll(hass):

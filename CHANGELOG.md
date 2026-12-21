@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.7.1
+
+- **Wartungsseite statt Alarmliste:** Eine Antwort ohne gültiges JSON gilt jetzt als Fehler. Bisher sah sie aus wie
+  „keine Alarme“, ein laufender Alarm wäre kurz auf „aus“ gesprungen.
+- **Alarm-Details nicht ladbar:** Die Entitäten bleiben verfügbar und nutzen die Daten aus der Alarmliste.
+- **Schneller:** Organisationen werden gleichzeitig abgefragt. Nach einem neuen Alarm und nach einer Rückmeldung
+  aktualisieren sich die Entitäten sofort (vorher bis zu 10 s Verzögerung).
+- Mehrere neue Alarme zwischen zwei Abfragen lösen jetzt alle `groupalarm_new_alarm` aus.
+- Fehlertexte sind auf 200 Zeichen gekürzt und werden nicht mehr bei jeder Abfrage geloggt; bei Zeitüberschreitung
+  steht jetzt ein Grund im Log.
+- **Einrichtung:** Ein Konto kann nur noch einmal eingerichtet werden, die Neuanmeldung lehnt den Token eines anderen
+  Kontos ab, das Token-Feld ist verdeckt.
+- **Optionen** lassen sich auch speichern, wenn GroupAlarm gerade nicht erreichbar ist.
+- Kalender: beendete Termine gelten nicht mehr als nächster Termin; bei Anmelde- oder Limit-Fehlern bleiben die
+  bisherigen Termine erhalten.
+
 ## 2.7.0
 
 - **Schonender zur API:** Bei Fehlern und bei HTTP 429 werden beide Abfragewege langsamer (Pause verdoppelt sich

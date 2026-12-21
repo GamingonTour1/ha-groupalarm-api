@@ -28,7 +28,9 @@
     "abort": {
       "no_organizations": "Keine Organisationen gefunden.",
       "updated": "Konfiguration aktualisiert",
-      "reauth_successful": "Neu-Anmeldung erfolgreich"
+      "reauth_successful": "Neu-Anmeldung erfolgreich",
+      "already_configured": "Dieses GroupAlarm-Konto ist bereits eingerichtet.",
+      "wrong_account": "Der neue Token gehört zu einem anderen GroupAlarm-Konto."
     },
     "error": {
       "cannot_connect": "Verbindung zur GroupAlarm API fehlgeschlagen",

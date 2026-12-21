@@ -28,7 +28,9 @@
     "abort": {
       "no_organizations": "Aucune organisation trouvée.",
       "updated": "Configuration mise à jour",
-      "reauth_successful": "Réauthentification réussie"
+      "reauth_successful": "Réauthentification réussie",
+      "already_configured": "Ce compte GroupAlarm est déjà configuré.",
+      "wrong_account": "Le nouveau jeton appartient à un autre compte GroupAlarm."
     },
     "error": {
       "cannot_connect": "Échec de la connexion à l’API GroupAlarm",

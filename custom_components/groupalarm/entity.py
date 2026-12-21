@@ -3,6 +3,7 @@
 
 """Base entity for the entities of one GroupAlarm organization."""
 
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -26,7 +27,15 @@ class GroupAlarmOrgEntity(CoordinatorEntity):
         self.org_id = int(org_id)
 
         org = coordinator.org_info.get(self.org_id, {})
-        org_name = org.get("name", f"Org {self.org_id}")
+        org_name = org.get("name")
+
+        if not org_name:
+            # Organization not reported (any more): keep the known name
+            # instead of renaming the device.
+            device = dr.async_get(coordinator.hass).async_get_device(
+                identifiers={(DOMAIN, f"org_{self.org_id}")}
+            )
+            org_name = (device and device.name) or f"Org {self.org_id}"
 
         self._attr_unique_id = f"org_{self.org_id}_{key}"
         self._attr_device_info = DeviceInfo(
