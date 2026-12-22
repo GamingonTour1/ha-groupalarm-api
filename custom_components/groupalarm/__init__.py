@@ -106,7 +106,6 @@ def _async_set_account_unique_id(hass: HomeAssistant, entry: ConfigEntry, user_i
         other.unique_id == unique_id
         for other in hass.config_entries.async_entries(DOMAIN)
     ):
-        # Two old entries of the same account keep working side by side.
         return
 
     hass.config_entries.async_update_entry(entry, unique_id=unique_id)
@@ -128,10 +127,6 @@ def _async_remove_stale_devices(hass: HomeAssistant, entry: ConfigEntry, orgs):
             dev_reg.async_remove_device(device.id)
 
 
-# Suffixes of the unique IDs, which used to start with the organization name
-# (e.g. "umweltschutzeinheit_latest_alarm") and now start with its ID
-# ("org_13955_latest_alarm"), so that renaming an organization in GroupAlarm
-# does not create new entities.
 _UNIQUE_ID_SUFFIXES = ("_latest_alarm", "_alarm_accept", "_alarm_decline", "_active")
 
 
@@ -139,7 +134,6 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Migrate old config entries."""
 
     if entry.version > 1:
-        # Downgrade from a future version.
         return False
 
     if entry.minor_version < 2:
@@ -199,10 +193,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry):
     )
 
     if unload_ok:
-        # Do not remove the devices here: unloading also happens on every
-        # reload, options change and update, and removing a device deletes its
-        # entities together with their settings. Devices of deselected
-        # organizations are cleaned up on the next setup instead.
         hass.data[DOMAIN].pop(entry.entry_id)
 
     return unload_ok
