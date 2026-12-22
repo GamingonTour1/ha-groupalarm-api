@@ -2,7 +2,7 @@
   "config": {
     "step": {
       "user": {
-        "title": "GroupAlarm API DEV",
+        "title": "GroupAlarm API",
         "description": "Please enter your API token.",
         "data": {
           "hub_name": "Hub Name",
@@ -16,14 +16,25 @@
         "data": {
           "organizations": "Organizations"
         }
+      },
+      "reauth_confirm": {
+        "title": "Re-authenticate GroupAlarm",
+        "description": "GroupAlarm rejected the API token of \"{name}\". Please enter a new personal access token.",
+        "data": {
+          "api_token": "API Token"
+        }
       }
     },
     "abort": {
       "no_organizations": "No organizations found.",
-      "updated": "Configuration updated"
+      "updated": "Configuration updated",
+      "reauth_successful": "Re-authentication was successful",
+      "already_configured": "This GroupAlarm account is already set up.",
+      "wrong_account": "The new token belongs to a different GroupAlarm account."
     },
     "error": {
-      "cannot_connect": "Connection to GroupAlarm API failed"
+      "cannot_connect": "Connection to GroupAlarm API failed",
+      "invalid_auth": "The API token was rejected by GroupAlarm"
     }
   },
   "options": {
@@ -37,9 +48,80 @@
           "organizations": "Organizations",
           "enable_appointments": "Enable appointments",
           "scan_interval": "Scan Interval (Seconds)",
-          "appointment_lookahead_days": "Appointment Lookahead (Days)"
+          "appointment_lookahead_days": "Appointment Lookahead (Days)",
+          "alarmed_scan_interval": "Second alarm path: interval in seconds (0 = off)"
+        },
+        "data_description": {
+          "alarmed_scan_interval": "Additionally polls, in one request, all alarms you were alarmed in (across all organizations). Runs next to the normal polling and reports new alarms immediately."
         }
       }
+    },
+    "error": {
+      "cannot_connect": "Connection to GroupAlarm API failed"
+    }
+  },
+  "services": {
+    "send_alarm_feedback": {
+      "name": "Send alarm feedback",
+      "description": "Accept or decline a GroupAlarm alarm as the owner of the API token. Returns the result (sent, already_answered, alarm_closed, error, no_alarm) when the action is called with a response.",
+      "fields": {
+        "entity_id": {
+          "name": "Organization entity",
+          "description": "Any entity of the organization (e.g. its latest alarm sensor). Answers the latest alarm unless an alarm ID is given."
+        },
+        "alarm_id": {
+          "name": "Alarm ID",
+          "description": "ID of the alarm to answer. Optional if an entity is given."
+        },
+        "response": {
+          "name": "Accept",
+          "description": "On = accept (Zusage), off = decline (Absage)."
+        },
+        "comment": {
+          "name": "Comment",
+          "description": "Optional comment, max. 100 characters."
+        },
+        "duration": {
+          "name": "Arrival time",
+          "description": "Optional estimated time to the station in minutes."
+        },
+        "distance": {
+          "name": "Distance",
+          "description": "Optional distance to the station in kilometers."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "latest_alarm": {
+        "name": "Latest alarm"
+      },
+      "last_success": {
+        "name": "Last successful poll"
+      }
+    },
+    "binary_sensor": {
+      "active": {
+        "name": "Active"
+      },
+      "api_reachable": {
+        "name": "API reachable"
+      }
+    },
+    "button": {
+      "accept_alarm": {
+        "name": "Accept alarm"
+      },
+      "decline_alarm": {
+        "name": "Decline alarm"
+      }
+    }
+  },
+  "issues": {
+    "auth_failed": {
+      "title": "GroupAlarm: sign-in expired",
+      "description": "GroupAlarm rejected the access “{title}” (API token expired or revoked). No alarms will arrive. Please re-authenticate under Settings > Devices & services > GroupAlarm."
     }
   }
 }

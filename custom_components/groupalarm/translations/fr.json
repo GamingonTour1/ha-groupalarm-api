@@ -2,7 +2,7 @@
   "config": {
     "step": {
       "user": {
-        "title": "GroupAlarm API DEV",
+        "title": "GroupAlarm API",
         "description": "Veuillez saisir votre jeton API.",
         "data": {
           "hub_name": "Nom du hub",
@@ -16,14 +16,25 @@
         "data": {
           "organizations": "Organisations"
         }
+      },
+      "reauth_confirm": {
+        "title": "Réauthentifier GroupAlarm",
+        "description": "GroupAlarm a refusé le jeton API de « {name} ». Veuillez saisir un nouveau jeton d'accès personnel.",
+        "data": {
+          "api_token": "Jeton API"
+        }
       }
     },
     "abort": {
       "no_organizations": "Aucune organisation trouvée.",
-      "updated": "Configuration mise à jour"
+      "updated": "Configuration mise à jour",
+      "reauth_successful": "Réauthentification réussie",
+      "already_configured": "Ce compte GroupAlarm est déjà configuré.",
+      "wrong_account": "Le nouveau jeton appartient à un autre compte GroupAlarm."
     },
     "error": {
-      "cannot_connect": "Échec de la connexion à l’API GroupAlarm"
+      "cannot_connect": "Échec de la connexion à l’API GroupAlarm",
+      "invalid_auth": "Le jeton API a été refusé par GroupAlarm"
     }
   },
   "options": {
@@ -37,9 +48,80 @@
           "organizations": "Organisations",
           "enable_appointments": "Activer le calendrier des rendez-vous",
           "scan_interval": "Intervalle d'analyse (secondes)",
-          "appointment_lookahead_days": "Nombre de jours à l'avance pour les rendez-vous"
+          "appointment_lookahead_days": "Nombre de jours à l'avance pour les rendez-vous",
+          "alarmed_scan_interval": "Deuxième voie d’alarme : intervalle en secondes (0 = désactivé)"
+        },
+        "data_description": {
+          "alarmed_scan_interval": "Interroge en plus, en une seule requête, toutes les alarmes dans lesquelles vous avez été alerté (toutes organisations). Fonctionne en parallèle et signale immédiatement les nouvelles alarmes."
         }
       }
+    },
+    "error": {
+      "cannot_connect": "Échec de la connexion à l’API GroupAlarm"
+    }
+  },
+  "services": {
+    "send_alarm_feedback": {
+      "name": "Envoyer une réponse à l'alarme",
+      "description": "Accepter ou refuser une alarme GroupAlarm en tant que propriétaire du jeton API. Renvoie le résultat (sent, already_answered, alarm_closed, error, no_alarm) lorsque l’action est appelée avec une réponse.",
+      "fields": {
+        "entity_id": {
+          "name": "Entité de l'organisation",
+          "description": "Une entité de l'organisation (p. ex. le capteur de la dernière alarme). Répond à la dernière alarme sauf si un ID d'alarme est donné."
+        },
+        "alarm_id": {
+          "name": "ID de l'alarme",
+          "description": "ID de l'alarme. Facultatif si une entité est donnée."
+        },
+        "response": {
+          "name": "Accepter",
+          "description": "Activé = accepter, désactivé = refuser."
+        },
+        "comment": {
+          "name": "Commentaire",
+          "description": "Commentaire facultatif, 100 caractères max."
+        },
+        "duration": {
+          "name": "Temps d'arrivée",
+          "description": "Facultatif : temps estimé jusqu'à la caserne en minutes."
+        },
+        "distance": {
+          "name": "Distance",
+          "description": "Facultatif : distance jusqu'à la caserne en kilomètres."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "latest_alarm": {
+        "name": "Dernière alarme"
+      },
+      "last_success": {
+        "name": "Dernière interrogation réussie"
+      }
+    },
+    "binary_sensor": {
+      "active": {
+        "name": "Active"
+      },
+      "api_reachable": {
+        "name": "API joignable"
+      }
+    },
+    "button": {
+      "accept_alarm": {
+        "name": "Accepter l'alarme"
+      },
+      "decline_alarm": {
+        "name": "Refuser l'alarme"
+      }
+    }
+  },
+  "issues": {
+    "auth_failed": {
+      "title": "GroupAlarm : connexion expirée",
+      "description": "GroupAlarm a refusé l’accès « {title} » (jeton API expiré ou révoqué). Aucune alarme ne sera reçue. Veuillez vous réauthentifier dans Paramètres > Appareils et services > GroupAlarm."
     }
   }
 }

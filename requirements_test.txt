@@ -1,0 +1,2 @@
+# Pinned to a release whose Home Assistant runs on Python 3.13; bump together.
+pytest-homeassistant-custom-component==0.13.316
