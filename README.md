@@ -83,7 +83,7 @@ Nach der Einrichtung kannst du die Integration jederzeit über
 - 📅 Kalender aktivieren/deaktivieren
 - ⏱️ Scan Intervall (Polling) ändern
 - 📆 Termin-Vorschau (Lookahead Tage) ändern
-- 🚀 Zweiter Alarmierungsweg: Intervall in Sekunden (Standard 2, 0 = aus)
+- 🚀 Zweiter Alarmierungsweg: Intervall in Sekunden (Standard 3, 0 = aus)
 
 <p align="center">
   <img src="img/options.png" width="400"><br>
